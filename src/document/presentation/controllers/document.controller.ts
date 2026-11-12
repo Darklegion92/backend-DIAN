@@ -215,10 +215,19 @@ export class DocumentController {
     this.logger.debug('Parámetros de consulta:', JSON.stringify(queryParams, null, 2));
     this.logger.debug('Usuario autenticado:', currentUser.id);
 
-    // Construir request con state_document_id fijo = 1 (documentos autorizados)
+    // Construir request con state_document_id (por defecto 1 = autorizados, o según filtro si es ADMIN o DEALER)
+    let stateDocumentId = 1;
+    if (
+      (currentUser.role === Role.ADMIN || currentUser.role === Role.DEALER) &&
+      queryParams.state_document_id !== undefined &&
+      queryParams.state_document_id !== null
+    ) {
+      stateDocumentId = Number(queryParams.state_document_id);
+    }
+
     const documentListRequest: any = {
       ...queryParams,
-      state_document_id: 1, // Solo documentos autorizados por la DIAN
+      state_document_id: stateDocumentId,
     };
 
     if (currentUser.role === Role.DEALER) {

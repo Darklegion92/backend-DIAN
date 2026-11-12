@@ -51,7 +51,7 @@ export interface DocumentListRequest {
   number?: string;
   identification_number?: string;
   type_document_id?: number;
-  state_document_id: number;
+  state_document_id?: number;
   page?: number;
   per_page?: number;
   allowed_identification_numbers?: string[];

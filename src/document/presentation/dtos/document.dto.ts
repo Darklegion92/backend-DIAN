@@ -45,6 +45,12 @@ export class DocumentListQueryDto {
   @Min(1)
   type_document_id?: number;
 
+  @ApiProperty({ description: 'Estado del documento (1=Autorizado, 0=Error)', required: false, example: 1 })
+  @IsOptional()
+  @Transform(({ value }) => parseInt(value))
+  @IsNumber()
+  state_document_id?: number;
+
   @ApiProperty({ description: 'Página actual', default: 1, required: false, example: 1 })
   @IsOptional()
   @Transform(({ value }) => parseInt(value))

@@ -68,6 +68,7 @@ export class DocumentService {
           'd.total',
           'd.versionUblId',
           'd.ambientId',
+          'd.responseDian',
           'd.aceptacion',
           'd.sendEmailSuccess',
           'd.sendEmailDateTime',
@@ -75,7 +76,11 @@ export class DocumentService {
           'd.createdAt',
           'd.updatedAt',
         ])
-        .where('d.state_document_id = :stateId', { stateId: 1 });
+        .where('d.state_document_id = :stateId', {
+          stateId: filters.state_document_id !== undefined && filters.state_document_id !== null
+            ? filters.state_document_id
+            : 1,
+        });
 
       // Si no se especifican fechas de filtro, establecer por defecto el rango de la última semana
       let createdAtFrom = filters.created_at_from;
