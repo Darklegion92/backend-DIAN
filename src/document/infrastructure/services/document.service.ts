@@ -125,6 +125,15 @@ export class DocumentService {
           'd.identification_number = :identificationNumber',
           { identificationNumber: filters.identification_number },
         );
+      } else if (filters.allowed_identification_numbers !== undefined) {
+        if (filters.allowed_identification_numbers.length > 0) {
+          queryBuilder.andWhere('d.identification_number IN (:...allowedIdentificationNumbers)', {
+            allowedIdentificationNumbers: filters.allowed_identification_numbers,
+          });
+        } else {
+          // Si tiene restricción pero no tiene empresas asignadas, no debe devolver documentos
+          queryBuilder.andWhere('1 = 0');
+        }
       }
       if (filters.type_document_id) {
         queryBuilder.andWhere('d.type_document_id = :typeDocumentId', {

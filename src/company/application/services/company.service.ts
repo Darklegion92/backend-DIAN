@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, UpdateDateColumn } from 'typeorm';
 import { HttpService } from '@nestjs/axios';
@@ -243,10 +243,22 @@ export class CompanyService {
   }
 
   /**
+   * Obtiene la lista de NITs de empresas asignadas a un usuario
+   */
+  async getAssignedCompanyNits(userId: string): Promise<string[]> {
+    const companies = await this.companyRepository.find({
+      select: ['identificationNumber'],
+      where: { soltecUserId: userId },
+    });
+    return companies.map((c) => c.identificationNumber).filter(Boolean);
+  }
+
+  /**
    * Busca una compañía por su NIT con control de acceso por roles
    */
   async getCompanyByNit(
     nit: string,
+    currentUser?: User,
   ): Promise<CompanyWithCertificateDto | null> {
     if (!nit || nit.trim() === '') {
       throw new Error('El NIT es requerido');
@@ -263,6 +275,13 @@ export class CompanyService {
 
     if (!company) {
       return null;
+    }
+
+    // Si el usuario es DEALER, solo puede acceder a las empresas asignadas bajo su soltec_user_id
+    if (currentUser && currentUser.role === Role.DEALER) {
+      if (company.soltecUserId !== currentUser.id) {
+        throw new ForbiddenException('No tiene permisos para acceder a esta empresa');
+      }
     }
 
     // Buscar el certificado asociado

@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Query, Body, HttpStatus, Logger, UseGuards, Res } from '@nestjs/common';
+import { Controller, Get, Post, Query, Body, HttpStatus, Logger, UseGuards, Res, ForbiddenException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery, ApiBearerAuth, ApiBody } from '@nestjs/swagger';
 
 import { User } from '@/auth/domain/entities/user.entity';
@@ -9,6 +9,7 @@ import { DocumentListResponse, SendDocumentElectronicResponse } from '@/document
 import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { DocumentService } from '@/document/infrastructure/services/document.service';
+import { CompanyService } from '@/company/application/services/company.service';
 import { Role } from '@/auth/domain/enums/role.enum';
 import { EnviarCorreoResponseDto } from '@/payroll/presentation/dtos/enviar-correo.dto';
 
@@ -22,6 +23,7 @@ export class DocumentController {
 
   constructor(
     private readonly documentService: DocumentService,
+    private readonly companyService: CompanyService,
     @InjectQueue('mails_queue') private readonly mailsQueue: Queue
   ) {}
 
@@ -214,12 +216,22 @@ export class DocumentController {
     this.logger.debug('Usuario autenticado:', currentUser.id);
 
     // Construir request con state_document_id fijo = 1 (documentos autorizados)
-    const documentListRequest = {
+    const documentListRequest: any = {
       ...queryParams,
       state_document_id: 1, // Solo documentos autorizados por la DIAN
     };
 
-    if (currentUser.role !== Role.ADMIN) {
+    if (currentUser.role === Role.DEALER) {
+      const assignedNits = await this.companyService.getAssignedCompanyNits(currentUser.id);
+      if (queryParams.identification_number) {
+        if (!assignedNits.includes(queryParams.identification_number)) {
+          throw new ForbiddenException('No tiene permisos para ver documentos de esta empresa');
+        }
+        documentListRequest.identification_number = queryParams.identification_number;
+      } else {
+        documentListRequest.allowed_identification_numbers = assignedNits;
+      }
+    } else if (currentUser.role !== Role.ADMIN) {
       documentListRequest.identification_number = currentUser.company_document;
     }
 

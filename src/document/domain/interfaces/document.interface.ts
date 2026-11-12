@@ -54,6 +54,7 @@ export interface DocumentListRequest {
   state_document_id: number;
   page?: number;
   per_page?: number;
+  allowed_identification_numbers?: string[];
 }
 
 // Interface para el envío de documento electrónico

@@ -1,4 +1,4 @@
-import { Controller, Put, Get, Post, Body, Param, Query, UseGuards, ParseIntPipe, NotFoundException, HttpCode, Res, Logger, UseInterceptors } from '@nestjs/common';
+import { Controller, Put, Get, Post, Body, Param, Query, UseGuards, ParseIntPipe, NotFoundException, ForbiddenException, HttpCode, Res, Logger, UseInterceptors } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery} from '@nestjs/swagger';
 import { Response } from 'express';
 import { CacheInterceptor } from '@nestjs/cache-manager';
@@ -10,6 +10,7 @@ import { JwtAuthGuard } from '@/auth/presentation/guards/jwt-auth.guard';
 import { CompanyService } from '@/company/application/services/company.service';
 import { CompanyFilterQueryDto } from '@/company/presentation/dtos/company-filter-query.dto';
 import { User } from '@/auth/domain/entities/user.entity';
+import { Role } from '@/auth/domain/enums/role.enum';
 import { CurrentUser } from '@/auth/presentation/decorators/current-user.decorator';
 import { PaginatedResponseDto } from '@/common/presentation/dtos/paginated-response.dto';
 import { CompanyWithCertificateDto } from '@/company/presentation/dtos/company-with-certificate.dto';
@@ -62,6 +63,7 @@ export class CompaniesController {
   })
   async getCompanyByNit(
     @Param('nit') nit: string,
+    @CurrentUser() currentUser: User,
   ): Promise<CompanyWithCertificateDto> {
     if (!nit || !nit.trim()) {
       throw new NotFoundException('El NIT es requerido');
@@ -73,7 +75,7 @@ export class CompaniesController {
     }
 
     try {
-      const company = await this.companyService.getCompanyByNit(nit);
+      const company = await this.companyService.getCompanyByNit(nit, currentUser);
 
       if (!company) {
         throw new NotFoundException(`No se encontró una empresa con el NIT: ${nit}`);
@@ -81,7 +83,7 @@ export class CompaniesController {
 
       return company;
     } catch (error) {
-      if (error instanceof NotFoundException) {
+      if (error instanceof NotFoundException || error instanceof ForbiddenException) {
         throw error;
       }
       throw new NotFoundException(`Error al buscar empresa con NIT ${nit}: ${error.message}`);
@@ -140,6 +142,9 @@ export class CompaniesController {
     @Body() companyData: CreateCompanyExternalDto,
     @CurrentUser() currentUser: User,
   ): Promise<CompanyWithCertificateDto> {
+    if (currentUser.role === Role.DEALER) {
+      throw new ForbiddenException('Los distribuidores no tienen permisos para dar de alta nuevas empresas');
+    }
     return this.companyService.createCompanyInExternalService(
       companyData,
       currentUser,
@@ -154,8 +159,12 @@ export class CompaniesController {
   @HttpCode(204)
   async updateCompanyIcon(
     @Param('id', ParseIntPipe) companyId: number,
-    @Body('iconBase64') iconBase64: string
+    @Body('iconBase64') iconBase64: string,
+    @CurrentUser() currentUser: User,
   ): Promise<{ success: boolean; message: string }> {
+    if (currentUser.role === Role.DEALER) {
+      throw new ForbiddenException('Los distribuidores no tienen permisos para modificar la empresa');
+    }
     return this.companyService.updateCompanyIcon(companyId, iconBase64);
   }
 
@@ -166,7 +175,11 @@ export class CompaniesController {
   })
   async updateEnvironment(
     @Body() updateEnvironmentDto: UpdateEnvironmentDto,
+    @CurrentUser() currentUser: User,
   ): Promise<UpdateEnvironmentResponseDto> {
+    if (currentUser.role === Role.DEALER) {
+      throw new ForbiddenException('Los distribuidores no tienen permisos para modificar el ambiente de la empresa');
+    }
     return this.updateEnvironmentUseCase.execute(updateEnvironmentDto);
   }
 } 
