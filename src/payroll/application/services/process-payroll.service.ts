@@ -1426,15 +1426,11 @@ export class ProcessPayrollService {
       const fullNumber = `${payrollPrefix}${consecutive}`;
       const payload = buildTestPayrollPayload(consecutive, referenceDate, payrollPrefix);
 
-      if (testSetAlreadyAcceptedByDian) {
-        payrolls.push({
-          index: i + 1,
-          number: fullNumber,
-          accepted: true,
-          error: undefined,
-        });
-        continue;
-      }
+        // Si durante el envío de cualquier documento la DIAN reporta que el Set de Pruebas
+        // ya se encuentra Aceptado, salimos del ciclo de nóminas de inmediato para no demorar la respuesta
+        if (testSetAlreadyAcceptedByDian) {
+          break;
+        }
 
       let accepted = false;
       let cune: string | undefined;
@@ -1520,12 +1516,7 @@ export class ProcessPayrollService {
       const adjustFullNumber = `${adjustPrefix}${adjustConsecutive}`;
 
       if (testSetAlreadyAcceptedByDian) {
-        adjustNotes.push({
-          index: i + 1,
-          number: adjustFullNumber,
-          accepted: true,
-        });
-        continue;
+        break;
       }
 
       const targetPayroll = acceptedPayrollsMeta.find((p) => p.index === i + 1);
@@ -1908,12 +1899,12 @@ export class ProcessPayrollService {
     testSetAlreadyAccepted?: boolean;
     error?: string;
   }> {
-    const maxAttempts = 12;
-    const delayMs = 4500;
+    const maxAttempts = 10;
+    const delayMs = 3000;
     let lastError: string | undefined;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, attempt === 1 ? 3500 : delayMs));
+      await new Promise((resolve) => setTimeout(resolve, attempt === 1 ? 2500 : delayMs));
 
       try {
         const statusData = await this.postToApidian(
@@ -2008,9 +1999,9 @@ export class ProcessPayrollService {
             `[Habilitación Nómina] Intento ${attempt}/${maxAttempts}: ZipKey ${zipKey} sigue en validación DIAN...`,
           );
 
-          // A partir del intento 4, consultar también directamente por CUNE (/status/document/{cune})
+          // A partir del intento 2, consultar también directamente por CUNE (/status/document/{cune})
           // porque GetStatus suele actualizarse antes que el caché de GetStatusZip en habilitación DIAN.
-          if (expectedCune && attempt >= 4) {
+          if (expectedCune && attempt >= 2) {
             const docCheck = await this.checkPayrollStatusByCune(expectedCune, token);
             if (docCheck.accepted) {
               return { accepted: true, cune: expectedCune };
