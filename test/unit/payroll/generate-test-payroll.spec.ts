@@ -177,4 +177,116 @@ describe('ProcessPayrollService - generateTestPayroll', () => {
       }),
     );
   });
+
+  it('resuelve Batch en proceso de validación usando consulta por CUNE y detecta cuando DIAN reporta Set de prueba Aceptado', async () => {
+    httpServiceMock.get
+      .mockReturnValueOnce(of({ data: { number: 9, success: true } }))
+      .mockReturnValueOnce(of({ data: { number: 1, success: true } }));
+
+    let niCall = 0;
+    httpServiceMock.post.mockImplementation((url: string) => {
+      if (url.includes('/payroll/e7464592')) {
+        niCall++;
+        if (niCall === 1) {
+          return of({
+            data: {
+              cune: 'cune-ni9',
+              ResponseDian: {
+                Envelope: {
+                  Body: {
+                    SendNominaAsyncResponse: {
+                      SendNominaAsyncResult: {
+                        ZipKey: 'zip-ni9',
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          });
+        }
+
+        // Segunda nómina: la DIAN informa que el Set de Prueba ya se encuentra Aceptado
+        return of({
+          data: {
+            cune: 'cune-ni10',
+            ResponseDian: {
+              Envelope: {
+                Body: {
+                  SendNominaAsyncResponse: {
+                    SendNominaAsyncResult: {
+                      ZipKey: { _attributes: { nil: 'true' } },
+                      ErrorMessage: {
+                        DianResponse: {
+                          ProcessedMessage:
+                            'Set de prueba con identificador e7464592-816a-4569-8b38-15484d51ba8f se encuentra Aceptado.',
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        });
+      }
+
+      if (url.includes('/status/zip/zip-ni9')) {
+        return of({
+          data: {
+            ResponseDian: {
+              Envelope: {
+                Body: {
+                  GetStatusZipResponse: {
+                    GetStatusZipResult: {
+                      DianResponse: {
+                        StatusCode: '66',
+                        StatusDescription: 'Batch en proceso de validación.',
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        });
+      }
+
+      if (url.includes('/status/document/cune-ni9')) {
+        return of({
+          data: {
+            ResponseDian: {
+              Envelope: {
+                Body: {
+                  GetStatusResponse: {
+                    GetStatusResult: {
+                      IsValid: 'true',
+                      StatusCode: '00',
+                    },
+                  },
+                },
+              },
+            },
+          },
+        });
+      }
+
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    const result = await service.generateTestPayroll(
+      '900123456',
+      'e7464592-816a-4569-8b38-15484d51ba8f',
+      adminUser,
+    );
+
+    expect(result.allAccepted).toBe(true);
+    expect(result.switchedToProduction).toBe(true);
+    expect(result.payrolls[0].accepted).toBe(true);
+    expect(updateEnvironmentUseCaseMock.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payroll_type_environment_id: 1,
+      }),
+    );
+  });
 });
