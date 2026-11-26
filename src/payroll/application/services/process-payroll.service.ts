@@ -37,7 +37,18 @@ import { firstValueFrom } from 'rxjs';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { CompanyService } from '@/company/application/services/company.service';
+import { UpdateEnvironmentUseCase } from '@/company/application/use-cases/update-environment.use-case';
+import { ResolutionService } from '@/resolutions/application/services/resolution.service';
+import { User } from '@/auth/domain/entities/user.entity';
 import { DevengadosDto, EnviarPayrollRequestDto, EnviarPayrollResponseDto } from '@/payroll/presentation/dtos/enviar-payroll.dto';
+import {
+  GenerateTestPayrollResult,
+  TestPayrollDocumentResult,
+} from '@/payroll/presentation/dtos/generate-test-payroll.dto';
+import {
+  buildTestPayrollAdjustDeletePayload,
+  buildTestPayrollPayload,
+} from '@/payroll/domain/data/test-payroll.data';
 import { SubTypeWorker } from '@/catalog/domain/entities/sub-type-worker.entity';
 import { PaymentMethod } from '@/catalog/domain/entities/payment-method.entity';
 import { LaborUnionDto } from '@/payroll/infrastructure/dtos/labor-union.dto';
@@ -72,6 +83,8 @@ export class ProcessPayrollService {
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
     private readonly companyService: CompanyService,
+    private readonly resolutionService: ResolutionService,
+    private readonly updateEnvironmentUseCase: UpdateEnvironmentUseCase,
   ) {
     this.externalApiUrl = this.configService.get<string>('EXTERNAL_SERVER_URL');
     if (!this.externalApiUrl) {
@@ -1337,5 +1350,600 @@ export class ProcessPayrollService {
   private formatDateTime(dateTime: string): string {
     if (!dateTime) return dateTime;
     return dateTime.replace(' ', 'T');
+  }
+
+  /**
+   * Ejecuta el set de pruebas de habilitación DIAN para Nómina Electrónica:
+   * - Asegura las resoluciones NI (doc 9) y NA (doc 10) de la empresa
+   * - Envía 4 nóminas individuales usando la plantilla oficial
+   * - Envía 4 notas de ajuste de eliminación (type_note: 2) asociadas a cada nómina
+   * - Si los 8 documentos son aceptados por la DIAN, pasa Nómina Electrónica a Producción automáticamente
+   */
+  async generateTestPayroll(
+    nit: string,
+    testId: string,
+    currentUser: User,
+  ): Promise<GenerateTestPayrollResult> {
+    const cleanNit = nit.trim();
+    const cleanTestId = testId.trim();
+
+    const company = await this.companyService.getCompanyByNit(cleanNit, currentUser);
+    if (!company) {
+      throw new HttpException(
+        { message: `No se encontró una empresa con el NIT ${cleanNit}` },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    if (!company.tokenDian) {
+      throw new HttpException(
+        { message: 'La empresa no tiene un token DIAN configurado' },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    if (!company.certificateId) {
+      throw new HttpException(
+        { message: 'La empresa debe tener un certificado digital cargado antes de ejecutar la habilitación de nómina' },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const token = company.tokenDian;
+
+    // 1. Asegurar resoluciones para Nómina Individual (9 -> NI) y Nota de Ajuste (10 -> NA)
+    const { payrollPrefix, adjustPrefix } = await this.ensurePayrollTestResolutions(
+      company.id,
+      cleanNit,
+      token,
+    );
+
+    // 2. Consultar consecutivos iniciales para evitar colisión con pruebas previas
+    const basePayrollConsecutive = await this.getNextPayrollConsecutive(9, payrollPrefix, token);
+    const baseAdjustConsecutive = await this.getNextPayrollConsecutive(10, adjustPrefix, token);
+
+    const payrolls: TestPayrollDocumentResult[] = [];
+    const adjustNotes: TestPayrollDocumentResult[] = [];
+    const referenceDate = new Date();
+
+    const acceptedPayrollsMeta: Array<{
+      index: number;
+      consecutive: number;
+      fullNumber: string;
+      cune: string;
+      issueDate: string;
+      period: ReturnType<typeof buildTestPayrollPayload>['period'];
+    }> = [];
+
+    // 3. Enviar 4 Nóminas Individuales
+    for (let i = 0; i < 4; i++) {
+      const consecutive = basePayrollConsecutive + i;
+      const fullNumber = `${payrollPrefix}${consecutive}`;
+      const payload = buildTestPayrollPayload(consecutive, referenceDate, payrollPrefix);
+
+      let accepted = false;
+      let cune: string | undefined;
+      let zipKey: string | undefined;
+      let errorMsg: string | undefined;
+
+      try {
+        this.logger.log(
+          `[Habilitación Nómina] Enviando nómina individual ${i + 1}/4 (${fullNumber}) para NIT ${cleanNit}`,
+        );
+        const sendResp = await this.postToApidian(
+          `/payroll/${encodeURIComponent(cleanTestId)}`,
+          payload,
+          token,
+        );
+
+        const parsedSend = this.parsePayrollTestSetResponse(sendResp);
+        cune = parsedSend.cune;
+        zipKey = parsedSend.zipKey;
+
+        if (parsedSend.error && !zipKey && !parsedSend.syncAccepted) {
+          errorMsg = parsedSend.error;
+        } else if (parsedSend.syncAccepted) {
+          accepted = true;
+        } else if (zipKey) {
+          const zipStatus = await this.pollPayrollZipStatus(zipKey, token);
+          accepted = zipStatus.accepted;
+          if (zipStatus.cune) {
+            cune = zipStatus.cune;
+          }
+          if (!accepted) {
+            errorMsg = zipStatus.error || 'Documento rechazado en validación del set de pruebas DIAN';
+          }
+        } else {
+          errorMsg = parsedSend.error || 'No se recibió ZipKey de la DIAN al enviar la nómina';
+        }
+      } catch (err: any) {
+        errorMsg = this.extractExternalError(err, 'Error al enviar nómina individual');
+        this.logger.error(`[Habilitación Nómina] Error en nómina ${fullNumber}: ${errorMsg}`);
+      }
+
+      payrolls.push({
+        index: i + 1,
+        number: fullNumber,
+        accepted,
+        cune,
+        zipKey,
+        error: errorMsg,
+      });
+
+      if (accepted && cune) {
+        acceptedPayrollsMeta.push({
+          index: i + 1,
+          consecutive,
+          fullNumber,
+          cune,
+          issueDate: payload.period.issue_date,
+          period: payload.period,
+        });
+      }
+    }
+
+    // 4. Enviar 4 Notas de Ajuste de Eliminación (type_note: 2)
+    for (let i = 0; i < 4; i++) {
+      const adjustConsecutive = baseAdjustConsecutive + i;
+      const adjustFullNumber = `${adjustPrefix}${adjustConsecutive}`;
+      const targetPayroll = acceptedPayrollsMeta.find((p) => p.index === i + 1);
+
+      if (!targetPayroll) {
+        adjustNotes.push({
+          index: i + 1,
+          number: adjustFullNumber,
+          predecessorNumber: `${payrollPrefix}${basePayrollConsecutive + i}`,
+          accepted: false,
+          error: `No se pudo enviar la nota de ajuste porque la nómina #${i + 1} no fue aceptada o no generó CUNE`,
+        });
+        continue;
+      }
+
+      const adjustPayload = buildTestPayrollAdjustDeletePayload(
+        adjustConsecutive,
+        {
+          predecessorNumber: targetPayroll.consecutive,
+          predecessorCune: targetPayroll.cune,
+          predecessorIssueDate: targetPayroll.issueDate,
+        },
+        targetPayroll.period,
+        adjustPrefix,
+      );
+
+      let accepted = false;
+      let cune: string | undefined;
+      let zipKey: string | undefined;
+      let errorMsg: string | undefined;
+
+      try {
+        this.logger.log(
+          `[Habilitación Nómina] Enviando nota de ajuste (eliminación) ${i + 1}/4 (${adjustFullNumber}) sobre ${targetPayroll.fullNumber}`,
+        );
+        const sendResp = await this.postToApidian(
+          `/payroll-adjust-note/${encodeURIComponent(cleanTestId)}`,
+          adjustPayload,
+          token,
+        );
+
+        const parsedSend = this.parsePayrollTestSetResponse(sendResp);
+        cune = parsedSend.cune;
+        zipKey = parsedSend.zipKey;
+
+        if (parsedSend.error && !zipKey && !parsedSend.syncAccepted) {
+          errorMsg = parsedSend.error;
+        } else if (parsedSend.syncAccepted) {
+          accepted = true;
+        } else if (zipKey) {
+          const zipStatus = await this.pollPayrollZipStatus(zipKey, token);
+          accepted = zipStatus.accepted;
+          if (zipStatus.cune) {
+            cune = zipStatus.cune;
+          }
+          if (!accepted) {
+            errorMsg = zipStatus.error || 'Nota de ajuste rechazada en validación del set de pruebas DIAN';
+          }
+        } else {
+          errorMsg = parsedSend.error || 'No se recibió ZipKey de la DIAN al enviar la nota de ajuste';
+        }
+      } catch (err: any) {
+        errorMsg = this.extractExternalError(err, 'Error al enviar nota de ajuste de nómina');
+        this.logger.error(`[Habilitación Nómina] Error en ajuste ${adjustFullNumber}: ${errorMsg}`);
+      }
+
+      adjustNotes.push({
+        index: i + 1,
+        number: adjustFullNumber,
+        predecessorNumber: targetPayroll.fullNumber,
+        accepted,
+        cune,
+        zipKey,
+        error: errorMsg,
+      });
+    }
+
+    const acceptedPayrolls = payrolls.filter((d) => d.accepted).length;
+    const acceptedAdjustments = adjustNotes.filter((d) => d.accepted).length;
+    const acceptedCount = acceptedPayrolls + acceptedAdjustments;
+    const totalDocuments = 8;
+    const allAccepted = acceptedCount === totalDocuments;
+
+    let switchedToProduction = false;
+    let productionError: string | undefined;
+
+    // 5. Si los 8 documentos fueron aceptados, pasar Nómina Electrónica a Producción automáticamente
+    if (allAccepted) {
+      try {
+        this.logger.log(
+          `[Habilitación Nómina] 8/8 documentos aceptados para NIT ${cleanNit}. Pasando nómina electrónica a Producción...`,
+        );
+        await this.updateEnvironmentUseCase.execute({
+          token,
+          type_environment_id: company.typeEnvironmentId || undefined,
+          payroll_type_environment_id: 1,
+          eqdocs_type_environment_id: company.eqdocsTypeEnvironmentId || 2,
+        } as any);
+        switchedToProduction = true;
+      } catch (err: any) {
+        productionError = this.extractExternalError(
+          err,
+          'Los 8 documentos fueron aceptados, pero ocurrió un error al cambiar el ambiente a producción',
+        );
+        this.logger.error(
+          `[Habilitación Nómina] Error al pasar a producción NIT ${cleanNit}: ${productionError}`,
+        );
+      }
+    }
+
+    let message: string;
+    if (allAccepted && switchedToProduction) {
+      message =
+        'Habilitación completada con éxito: se aceptaron las 4 nóminas y las 4 notas de ajuste, y la Nómina Electrónica fue pasada a Producción automáticamente.';
+    } else if (allAccepted && productionError) {
+      message = `Las 4 nóminas y las 4 notas de ajuste fueron aceptadas por la DIAN, pero no se pudo cambiar automáticamente a Producción: ${productionError}`;
+    } else {
+      message = `Se aceptaron ${acceptedCount} de ${totalDocuments} documentos (${acceptedPayrolls}/4 nóminas y ${acceptedAdjustments}/4 ajustes). Revise el detalle de errores.`;
+    }
+
+    return {
+      allAccepted,
+      totalDocuments,
+      acceptedCount,
+      switchedToProduction,
+      productionError,
+      payrolls,
+      adjustNotes,
+      message,
+    };
+  }
+
+  /**
+   * Verifica que la empresa tenga resoluciones activas para Nómina Individual (9)
+   * y Nota de Ajuste de Nómina (10). Si no existen, las crea con prefijos NI y NA.
+   */
+  private async ensurePayrollTestResolutions(
+    companyId: number,
+    nit: string,
+    token: string,
+  ): Promise<{ payrollPrefix: string; adjustPrefix: string }> {
+    let payrollPrefix = 'NI';
+    let adjustPrefix = 'NA';
+
+    const existing = await this.resolutionService.getResolutionsByCompanyNit(nit);
+    const resolutions = existing?.data ?? [];
+
+    const payrollRes = resolutions.find((r) => Number(r.typeDocumentId) === 9);
+    if (payrollRes?.prefix) {
+      payrollPrefix = payrollRes.prefix;
+    } else {
+      this.logger.log(`[Habilitación Nómina] Creando resolución NI (type_document_id: 9) para empresa ${nit}`);
+      await this.resolutionService.createResolution({
+        company_id: companyId,
+        type_document_id: 9,
+        prefix: 'NI',
+        resolution: '1',
+        bearerToken: token,
+      });
+    }
+
+    const adjustRes = resolutions.find((r) => Number(r.typeDocumentId) === 10);
+    if (adjustRes?.prefix) {
+      adjustPrefix = adjustRes.prefix;
+    } else {
+      this.logger.log(`[Habilitación Nómina] Creando resolución NA (type_document_id: 10) para empresa ${nit}`);
+      await this.resolutionService.createResolution({
+        company_id: companyId,
+        type_document_id: 10,
+        prefix: 'NA',
+        resolution: '1',
+        bearerToken: token,
+      });
+    }
+
+    return { payrollPrefix, adjustPrefix };
+  }
+
+  /**
+   * Consulta en apidian el siguiente consecutivo disponible para el tipo de documento de nómina.
+   */
+  private async getNextPayrollConsecutive(
+    typeDocumentId: 9 | 10,
+    prefix: string,
+    token: string,
+  ): Promise<number> {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get<{ number?: number; success?: boolean }>(
+          `${this.externalApiUrl}/payroll/current_number/${typeDocumentId}/true/${encodeURIComponent(prefix)}`,
+          {
+            headers: {
+              Accept: 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            timeout: 30000,
+          },
+        ),
+      );
+      const nextNum = Number(response.data?.number);
+      if (Number.isFinite(nextNum) && nextNum > 0) {
+        return nextNum;
+      }
+    } catch (err: any) {
+      this.logger.warn(
+        `No se pudo obtener current_number para tipo ${typeDocumentId} (${prefix}), usando consecutivo base por timestamp: ${err?.message}`,
+      );
+    }
+
+    // Fallback seguro dentro del rango 1..999999999 para evitar colisión
+    return Math.floor((Date.now() / 1000) % 90000000) + 1000;
+  }
+
+  /**
+   * Envía un POST JSON hacia apidian con el Bearer token de la empresa.
+   */
+  private async postToApidian(path: string, body: any, token: string): Promise<any> {
+    const response = await firstValueFrom(
+      this.httpService.post(`${this.externalApiUrl}${path}`, body, {
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        timeout: 120000,
+      }),
+    );
+    return response.data;
+  }
+
+  /**
+   * Extrae ZipKey, CUNE o mensajes de error de la respuesta de testSetStore en apidian.
+   */
+  private parsePayrollTestSetResponse(rawData: any): {
+    cune?: string;
+    zipKey?: string;
+    syncAccepted?: boolean;
+    error?: string;
+  } {
+    if (!rawData) {
+      return { error: 'Respuesta vacía del servicio apidian' };
+    }
+
+    if (typeof rawData === 'string') {
+      return { error: rawData };
+    }
+
+    if (rawData.success === false) {
+      if (
+        typeof rawData.message === 'string' &&
+        rawData.message.includes('ya fue enviado anteriormente') &&
+        rawData.cune
+      ) {
+        return { cune: rawData.cune, syncAccepted: true };
+      }
+      return {
+        cune: rawData.cune,
+        error: rawData.message || 'Error reportado por apidian',
+      };
+    }
+
+    const cune: string | undefined = rawData.cune;
+    const body = rawData.ResponseDian?.Envelope?.Body;
+
+    const asyncResult =
+      body?.SendNominaAsyncResponse?.SendNominaAsyncResult ??
+      body?.SendTestSetAsyncResponse?.SendTestSetAsyncResult;
+
+    const syncResult = body?.SendNominaSyncResponse?.SendNominaSyncResult;
+
+    if (syncResult) {
+      if (syncResult.IsValid === 'true') {
+        return { cune, syncAccepted: true };
+      }
+      return {
+        cune,
+        error: this.extractDianRuleErrors(syncResult) || 'Documento no válido en DIAN',
+      };
+    }
+
+    const rawZipKey = asyncResult?.ZipKey;
+    const zipKey =
+      typeof rawZipKey === 'string' && rawZipKey.trim().length > 0
+        ? rawZipKey.trim()
+        : undefined;
+
+    if (zipKey) {
+      return { cune, zipKey };
+    }
+
+    const asyncError = this.extractDianRuleErrors(asyncResult);
+    return {
+      cune,
+      error: asyncError || rawData.message || 'La DIAN no retornó un ZipKey válido para el TestSetId proporcionado',
+    };
+  }
+
+  /**
+   * Consulta /status/zip/{zipKey} en apidian para verificar si el lote asíncrono de nómina fue aceptado.
+   * Incluye reintentos breves mientras la DIAN termina de procesar el lote.
+   */
+  private async pollPayrollZipStatus(
+    zipKey: string,
+    token: string,
+  ): Promise<{ accepted: boolean; cune?: string; error?: string }> {
+    const maxAttempts = 5;
+    const delayMs = 3000;
+    let lastError: string | undefined;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      // Pequeña espera antes de consultar el estado asíncrono en la DIAN
+      await new Promise((resolve) => setTimeout(resolve, attempt === 1 ? 2000 : delayMs));
+
+      try {
+        const statusData = await this.postToApidian(
+          `/status/zip/${encodeURIComponent(zipKey)}`,
+          {
+            is_payroll: true,
+            sendmail: false,
+            sendmailtome: false,
+          },
+          token,
+        );
+
+        // Caso especial en StateController@zip para notas de ajuste de eliminación (type_note: 2):
+        // Después de confirmar IsValid == 'true', StateController busca el tag <Trabajador> que no existe
+        // en <Eliminar>, lanza ModelNotFoundException y devuelve un string con el JSON de ResponseDian concatenado.
+        if (typeof statusData === 'string') {
+          if (statusData.includes('"IsValid":"true"') || statusData.includes('"StatusCode":"00"')) {
+            const keyMatch = statusData.match(/"XmlDocumentKey":"([^"]+)"/);
+            return {
+              accepted: true,
+              cune: keyMatch?.[1],
+            };
+          }
+          lastError = statusData;
+          continue;
+        }
+
+        if (statusData?.success === false) {
+          lastError = statusData.message || 'Error consultando el estado del ZipKey en la DIAN';
+          continue;
+        }
+
+        const zipResult =
+          statusData?.ResponseDian?.Envelope?.Body?.GetStatusZipResponse?.GetStatusZipResult;
+        const dianResponse = Array.isArray(zipResult?.DianResponse)
+          ? zipResult.DianResponse[0]
+          : zipResult?.DianResponse;
+
+        if (!dianResponse) {
+          lastError = statusData?.message || 'Respuesta sin DianResponse al consultar ZipKey';
+          continue;
+        }
+
+        const statusCode = String(dianResponse.StatusCode ?? '');
+        const statusDesc = String(dianResponse.StatusDescription ?? '');
+        const isValid = String(dianResponse.IsValid ?? '').toLowerCase() === 'true';
+
+        if (isValid) {
+          return {
+            accepted: true,
+            cune:
+              (typeof dianResponse.XmlDocumentKey === 'string' && dianResponse.XmlDocumentKey) ||
+              statusData?.cufecude ||
+              undefined,
+          };
+        }
+
+        // Si el lote aún está en procesamiento en la DIAN (ej. Batch en proceso / 66 / vacío), reintentar
+        const stillProcessing =
+          statusDesc.toLowerCase().includes('proceso') ||
+          statusDesc.toLowerCase().includes('procesamiento') ||
+          (!dianResponse.IsValid && !dianResponse.StatusMessage && attempt < maxAttempts);
+
+        if (stillProcessing && attempt < maxAttempts) {
+          lastError = statusDesc || 'Lote en procesamiento en la DIAN';
+          continue;
+        }
+
+        lastError =
+          this.extractDianRuleErrors(dianResponse) ||
+          statusDesc ||
+          `Rechazado por DIAN (StatusCode: ${statusCode || 'N/A'})`;
+        return {
+          accepted: false,
+          error: lastError,
+        };
+      } catch (err: any) {
+        lastError = this.extractExternalError(err, 'Error al consultar estado ZipKey');
+      }
+    }
+
+    return {
+      accepted: false,
+      error: lastError || 'No se pudo confirmar la aceptación del ZipKey en la DIAN',
+    };
+  }
+
+  /**
+   * Extrae mensajes legibles de ErrorMessage / StatusDescription en respuestas SOAP DIAN.
+   */
+  private extractDianRuleErrors(resultNode: any): string | undefined {
+    if (!resultNode) return undefined;
+
+    const parts: string[] = [];
+
+    const errMsg = resultNode.ErrorMessage ?? resultNode.XmlParamsResponseTrackId;
+    if (typeof errMsg === 'string' && errMsg.trim()) {
+      parts.push(errMsg.trim());
+    } else if (errMsg) {
+      if (typeof errMsg.string === 'string' && errMsg.string.trim()) {
+        parts.push(errMsg.string.trim());
+      } else if (Array.isArray(errMsg.string)) {
+        parts.push(...errMsg.string.filter((s: any) => typeof s === 'string'));
+      }
+      if (Array.isArray(errMsg.strings)) {
+        parts.push(...errMsg.strings.filter((s: any) => typeof s === 'string'));
+      }
+      if (typeof errMsg.ProcessedMessage === 'string' && errMsg.ProcessedMessage.trim()) {
+        parts.push(errMsg.ProcessedMessage.trim());
+      }
+    }
+
+    if (Array.isArray(resultNode)) {
+      for (const item of resultNode) {
+        if (typeof item?.ProcessedMessage === 'string') {
+          parts.push(item.ProcessedMessage);
+        }
+      }
+    }
+
+    if (typeof resultNode.StatusMessage === 'string' && resultNode.StatusMessage.trim()) {
+      parts.push(resultNode.StatusMessage.trim());
+    } else if (
+      typeof resultNode.StatusDescription === 'string' &&
+      resultNode.StatusDescription.trim()
+    ) {
+      parts.push(resultNode.StatusDescription.trim());
+    }
+
+    return parts.length > 0 ? parts.join(' | ') : undefined;
+  }
+
+  /**
+   * Formatea errores HTTP provenientes de Axios / Nest HttpException.
+   */
+  private extractExternalError(err: any, fallback: string): string {
+    const respData = err?.response?.data;
+    if (respData) {
+      if (typeof respData === 'string') return respData;
+      if (respData.errors && typeof respData.errors === 'object') {
+        const flatErrors = Object.entries(respData.errors)
+          .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
+          .join('; ');
+        return `${respData.message || fallback} (${flatErrors})`;
+      }
+      if (typeof respData.message === 'string') return respData.message;
+      if (Array.isArray(respData.message)) return respData.message.join(', ');
+    }
+    return err?.message || fallback;
   }
 }

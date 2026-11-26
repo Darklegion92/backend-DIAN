@@ -15,10 +15,16 @@ import {
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/auth/presentation/guards/jwt-auth.guard';
+import { CurrentUser } from '@/auth/presentation/decorators/current-user.decorator';
+import { User } from '@/auth/domain/entities/user.entity';
 import { CreatePayrollResponseDto } from '../dtos/payroll-response.dto';
 import { PayrollRequestDto } from '../dtos/payroll-request.dto';
 import { ProcessPayrollService } from '@/payroll/application/services/process-payroll.service';
 import { EnviarPayrollRequestDto, EnviarPayrollResponseDto } from '../dtos/enviar-payroll.dto';
+import {
+  GenerateTestPayrollDto,
+  GenerateTestPayrollResult,
+} from '../dtos/generate-test-payroll.dto';
 import { ConsultarFoliosRequestDto, ConsultarFoliosResponseDto } from '../dtos/consultar-folios.dto';
 import { EnviarCorreoRequestDto, EnviarCorreoResponseDto } from '../dtos/enviar-correo.dto';
 import { 
@@ -694,5 +700,36 @@ export class PayrollController {
   ): Promise<EnviarPayrollResponseDto> {
 
     return await this.payrollService.enviarPayroll(enviarPayrollRequestDto);  
+  }
+
+  /**
+   * Ejecuta automáticamente el proceso de habilitación de Nómina Electrónica DIAN:
+   * envía 4 nóminas individuales + 4 notas de ajuste de eliminación (type_note: 2)
+   * y pasa la empresa a producción si los 8 documentos son aceptados.
+   */
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Post('generate-test-payroll')
+  @ApiOperation({
+    summary: 'Habilitar Nómina Electrónica (4 nóminas + 4 notas de ajuste)',
+    description: `
+    Envía automáticamente al set de pruebas de la DIAN:
+    1. 4 Nóminas Individuales (type_document_id: 9) bien liquidadas
+    2. 4 Notas de Ajuste de Eliminación (type_document_id: 10, type_note: 2)
+    
+    Verifica la aceptación de cada documento mediante su ZipKey y, si los 8 documentos son aceptados,
+    cambia automáticamente el ambiente de Nómina Electrónica de la empresa a Producción (payroll_type_environment_id = 1).
+    `,
+  })
+  @ApiBody({ type: GenerateTestPayrollDto })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Resultado del proceso de habilitación de nómina electrónica',
+  })
+  async generateTestPayroll(
+    @Body() dto: GenerateTestPayrollDto,
+    @CurrentUser() currentUser: User,
+  ): Promise<GenerateTestPayrollResult> {
+    return this.payrollService.generateTestPayroll(dto.nit, dto.testId, currentUser);
   }
 } 

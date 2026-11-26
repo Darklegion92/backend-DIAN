@@ -4,6 +4,7 @@ import { CommonModule } from '@/common/common.module';
 import { CatalogModule } from '@/catalog/catalog.module';
 import { DocumentModule } from '@/document/document.module';
 import { CompaniesModule } from '@/company/companies.module';
+import { ResolutionsModule } from '@/resolutions/resolutions.module';
 import { PayrollController } from './presentation/controllers/payroll.controller';
 import { ProcessPayrollService } from './application/services/process-payroll.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -24,6 +25,7 @@ import { ConfigModule } from '@nestjs/config';
     CommonModule,
     CatalogModule,
     CompaniesModule,
+    ResolutionsModule,
     ConfigModule,
     TypeOrmModule.forFeature([TypeWorker, TypeContract, SubTypeWorker, PaymentMethod]),
     forwardRef(() => DocumentModule)
