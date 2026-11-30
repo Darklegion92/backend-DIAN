@@ -13,6 +13,7 @@ import { PredecessorDto } from './predecessor.dto';
  */
 export class PayrollDto {
   private type_document_id: string;
+  private readonly resolution_number: string;
   private sendmail: boolean;
   private sendmailtome: boolean;
   private readonly worker_code: string;
@@ -44,6 +45,7 @@ export class PayrollDto {
     deductions: DeductionsDto
   ) {
     this.type_document_id = '9';
+    this.resolution_number = '1';
     this.novelty = novelty;
     this.period = period;
     this.worker_code = workerCode;
@@ -66,6 +68,10 @@ export class PayrollDto {
 
   getTypeDocumentId(): string {
     return this.type_document_id;
+  }
+
+  getResolutionNumber(): string {
+    return this.resolution_number;
   }
 
   getNovelty(): NoveltyDto {
