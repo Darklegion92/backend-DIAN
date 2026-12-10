@@ -5,6 +5,7 @@ import { NotFoundException } from '@nestjs/common';
 import { User } from '@/auth/domain/entities/user.entity';
 import { Role } from '@/auth/domain/enums/role.enum';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { DealerAccessService } from '@/common/infrastructure/services/dealer-access.service';
 
 describe('GetCurrentUserUseCase', () => {
   let useCase: GetCurrentUserUseCase;
@@ -24,7 +25,8 @@ describe('GetCurrentUserUseCase', () => {
     last_name_person_responsible: 'Doe',
     job_title_person_responsible: 'Dev',
     organization_department_person_responsible: 'IT',
-    document_person_responsible: '987'
+    document_person_responsible: '987',
+    maxCompanies: null,
   };
 
   beforeEach(async () => {
@@ -49,7 +51,13 @@ describe('GetCurrentUserUseCase', () => {
           useValue: {
             findById: jest.fn()
           }
-        }
+        },
+        {
+          provide: DealerAccessService,
+          useValue: {
+            countAssignedCompanies: jest.fn().mockResolvedValue(0),
+          },
+        },
       ]
     }).compile();
 
@@ -64,8 +72,12 @@ describe('GetCurrentUserUseCase', () => {
       const result = await useCase.execute(mockUser);
 
       expect(result).toBeDefined();
-      const { password, ...expectedUser } = mockUser;
-      expect(result).toEqual(expectedUser);
+      const { password, maxCompanies, ...expectedUser } = mockUser;
+      expect(result).toEqual({
+        ...expectedUser,
+        max_companies: maxCompanies ?? null,
+        assigned_companies_count: 0,
+      });
     });
 
     it('debe lanzar NotFoundException cuando el usuario no existe', async () => {

@@ -23,7 +23,7 @@ export class Municipality {
   @Column({ name: 'code', type: 'char' })
   code: string;
 
-  @ManyToOne(() => Department)
+  @ManyToOne(() => Department, { createForeignKeyConstraints: false })
   @JoinColumn({ name: 'department_id' })
   department: Department;
 

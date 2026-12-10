@@ -11,10 +11,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 export class TypeDocument {
   @ApiProperty({
     description: 'ID único del tipo de documento',
-    example: 'a1b2c3d4-e5f6-7890-ab12-cd34ef567890',
+    example: 1,
   })
-  @PrimaryGeneratedColumn('uuid')
-  id: string;
+  @PrimaryGeneratedColumn({ type: 'bigint', unsigned: true })
+  id: number;
 
   @ApiProperty({
     description: 'Nombre del tipo de documento',

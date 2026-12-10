@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsNotEmpty, IsString, MinLength, IsEnum, IsOptional } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsEmail, IsInt, IsNotEmpty, IsString, Min, MinLength, IsEnum, IsOptional, ValidateIf } from 'class-validator';
 import { Role } from '@/auth/domain/enums/role.enum';
 
 
@@ -89,5 +89,15 @@ export class CreateUserDto {
   @IsOptional()
   document_person_responsible?: string;
 
+  @ApiPropertyOptional({
+    description: 'Límite máximo de clientes/empresas permitidos para un distribuidor (null = sin límite)',
+    example: 10,
+    nullable: true,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt({ message: 'El límite máximo de empresas debe ser un número entero' })
+  @Min(0, { message: 'El límite máximo de empresas no puede ser negativo' })
+  max_companies?: number | null;
 
 } 

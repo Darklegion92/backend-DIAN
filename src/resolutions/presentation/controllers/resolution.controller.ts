@@ -7,6 +7,9 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/auth/presentation/guards/jwt-auth.guard';
+import { CurrentUser } from '@/auth/presentation/decorators/current-user.decorator';
+import { User } from '@/auth/domain/entities/user.entity';
+import { DealerAccessService } from '@/common/infrastructure/services/dealer-access.service';
 import { ResolutionService } from '@/resolutions/application/services/resolution.service';
 import { CreateResolutionDto } from '@/resolutions/presentation/dtos/create-resolution.dto';
 
@@ -15,7 +18,10 @@ import { CreateResolutionDto } from '@/resolutions/presentation/dtos/create-reso
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class ResolutionController {
-  constructor(private readonly resolutionService: ResolutionService) {}
+  constructor(
+    private readonly resolutionService: ResolutionService,
+    private readonly dealerAccessService: DealerAccessService,
+  ) {}
 
   @Put('')
   @ApiOperation({
@@ -111,7 +117,17 @@ export class ResolutionController {
   })
   async createResolution(
     @Body() createResolutionDto: CreateResolutionDto,
+    @CurrentUser() currentUser: User,
   ): Promise<any> {
+    this.dealerAccessService.assertDealerOrAdmin(currentUser);
+    await this.dealerAccessService.assertCanAccessCompanyById(
+      currentUser,
+      createResolutionDto.company_id,
+    );
+    await this.dealerAccessService.assertCanAccessCompanyByApiToken(
+      currentUser,
+      createResolutionDto.bearerToken,
+    );
     return this.resolutionService.createResolution(createResolutionDto);
   }
 
@@ -182,9 +198,14 @@ export class ResolutionController {
   })
   async getResolutionsByCompany(
     @Query('companyId', ParseIntPipe) companyId: number,
+    @CurrentUser() currentUser: User,
     @Query('page') page?: number,
     @Query('limit') limit?: number
   ) {
+    await this.dealerAccessService.assertCanAccessCompanyById(
+      currentUser,
+      companyId,
+    );
     try {
       const data = await this.resolutionService.getResolutionsByCompany(
         companyId,
@@ -256,8 +277,13 @@ export class ResolutionController {
     }
   })
   async getResolutionsByCompanyNit(
-    @Query('nit') nit: string
+    @Query('nit') nit: string,
+    @CurrentUser() currentUser: User,
   ) {
+    await this.dealerAccessService.assertCanAccessCompanyByNit(
+      currentUser,
+      nit,
+    );
     try {
       const data = await this.resolutionService.getResolutionsByCompanyNit(nit);
       return {

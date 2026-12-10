@@ -23,7 +23,7 @@ export class Department {
   @Column({ name: 'code', type: 'char' })
   code: string;
 
-  @ManyToOne(() => Country)
+  @ManyToOne(() => Country, { createForeignKeyConstraints: false })
   @JoinColumn({ name: 'country_id' })
   country: Country;
 

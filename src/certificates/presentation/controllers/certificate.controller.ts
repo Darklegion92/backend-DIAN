@@ -12,6 +12,9 @@ import {
   ApiResponse,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/auth/presentation/guards/jwt-auth.guard';
+import { CurrentUser } from '@/auth/presentation/decorators/current-user.decorator';
+import { User } from '@/auth/domain/entities/user.entity';
+import { DealerAccessService } from '@/common/infrastructure/services/dealer-access.service';
 import { CertificateService } from '@/certificates/application/services/certificate.service';
 import { CreateCertificateDto } from '@/certificates/application/ports/input/dtos/create-certificate.dto';
 import { CertificateResponseDto } from '@/certificates/application/ports/output/dtos/certificate-response.dto';
@@ -25,7 +28,10 @@ import { CertificateResponseDto } from '@/certificates/application/ports/output/
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class CertificateController {
-  constructor(private readonly certificateService: CertificateService) {}
+  constructor(
+    private readonly certificateService: CertificateService,
+    private readonly dealerAccessService: DealerAccessService,
+  ) {}
 
   @Put('')
   @ApiOperation({
@@ -96,7 +102,13 @@ export class CertificateController {
   })
   async createCertificate(
     @Body() createCertificateDto: CreateCertificateDto,
+    @CurrentUser() currentUser: User,
   ): Promise<CertificateResponseDto> {
+    this.dealerAccessService.assertDealerOrAdmin(currentUser);
+    await this.dealerAccessService.assertCanAccessCompanyByApiToken(
+      currentUser,
+      createCertificateDto.bearerToken,
+    );
     return this.certificateService.createCertificate(createCertificateDto);
   }
 } 

@@ -94,7 +94,7 @@ export class Resolution {
     description: 'Empresa asociada a la resolución',
     type: () => Company,
   })
-  @ManyToOne(() => Company)
+  @ManyToOne(() => Company, { createForeignKeyConstraints: false })
   @JoinColumn({ name: 'company_id' })
   company: Company;
 
@@ -102,7 +102,7 @@ export class Resolution {
     description: 'Tipo de documento asociado',
     type: () => TypeDocument,
   })
-  @ManyToOne(() => TypeDocument)
+  @ManyToOne(() => TypeDocument, { createForeignKeyConstraints: false })
   @JoinColumn({ name: 'type_document_id' })
   typeDocument: TypeDocument;
 

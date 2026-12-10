@@ -57,7 +57,7 @@ export class DocumentPayroll {
   @Column({ name: 'request_api', type: 'json', nullable: true })
   requestApi: object;
 
-  @ManyToOne(() => TypeDocument)
+  @ManyToOne(() => TypeDocument, { createForeignKeyConstraints: false })
   @JoinColumn({ name: 'type_document_id' })
   typeDocument: TypeDocument;
 

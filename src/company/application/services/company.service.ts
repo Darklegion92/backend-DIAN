@@ -1,6 +1,11 @@
-import { Injectable, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  HttpException,
+  Injectable,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, UpdateDateColumn } from 'typeorm';
+import { Repository } from 'typeorm';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
@@ -15,7 +20,16 @@ import { CompanyWithCertificateDto } from '@/company/presentation/dtos/company-w
 import { ExternalCompanyResponseDto } from '@/company/presentation/dtos/external-company-response.dto';
 import { ExternalValidationException } from '@/common/application/exceptions/external-validation.exception';
 import { CompanyFilterQueryDto } from '@/company/presentation/dtos/company-filter-query.dto';
+import { UpdateCompanyManagementDto } from '@/company/presentation/dtos/update-company-management.dto';
 import { Role } from '@/auth/domain/enums/role.enum';
+import { DealerAccessService } from '@/common/infrastructure/services/dealer-access.service';
+
+export interface DealerQuotaResponse {
+  assignedCount: number;
+  maxCompanies: number | null;
+  remainingSlots: number | null;
+  canCreateMore: boolean;
+}
 
 @Injectable()
 export class CompanyService {
@@ -26,14 +40,94 @@ export class CompanyService {
     private readonly certificateRepository: Repository<Certificate>,
     @InjectRepository(UserDian)
     private readonly userDianRepository: Repository<UserDian>,
+    @InjectRepository(User)
+    private readonly userRepository: Repository<User>,
+    private readonly dealerAccessService: DealerAccessService,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
   ) {}
+
+  async getDealerQuota(currentUser: User): Promise<DealerQuotaResponse> {
+    const assignedCount = await this.dealerAccessService.countAssignedCompanies(
+      currentUser.id,
+    );
+
+    if (currentUser.role !== Role.DEALER) {
+      return {
+        assignedCount,
+        maxCompanies: null,
+        remainingSlots: null,
+        canCreateMore: true,
+      };
+    }
+
+    const dbUser = await this.userRepository.findOne({
+      where: { id: currentUser.id },
+    });
+    const maxCompanies = dbUser?.maxCompanies ?? currentUser.maxCompanies ?? null;
+    const remainingSlots =
+      maxCompanies !== null && maxCompanies !== undefined
+        ? Math.max(0, maxCompanies - assignedCount)
+        : null;
+    const canCreateMore =
+      maxCompanies === null ||
+      maxCompanies === undefined ||
+      assignedCount < maxCompanies;
+
+    return {
+      assignedCount,
+      maxCompanies,
+      remainingSlots,
+      canCreateMore,
+    };
+  }
 
   async createCompanyInExternalService(
     companyData: CreateCompanyExternalDto,
     currentUser: User,
   ): Promise<CompanyWithCertificateDto> {
+    if (currentUser.role !== Role.ADMIN && currentUser.role !== Role.DEALER) {
+      throw new ForbiddenException(
+        'No tiene permisos para dar de alta empresas',
+      );
+    }
+
+    const { nit, digito, expiration_date, soltec_user_id, ...dataToSend } =
+      companyData;
+
+    const existingBefore = await this.companyRepository.findOne({
+      where: { identificationNumber: nit.trim() },
+    });
+
+    if (existingBefore) {
+      if (
+        currentUser.role === Role.DEALER &&
+        existingBefore.soltecUserId !== currentUser.id
+      ) {
+        throw new ForbiddenException(
+          'Ya existe una empresa registrada con este NIT y no pertenece a su cuenta',
+        );
+      }
+    } else if (currentUser.role === Role.DEALER) {
+      const quota = await this.getDealerQuota(currentUser);
+      if (!quota.canCreateMore) {
+        throw new ForbiddenException(
+          `Has alcanzado el límite máximo de clientes permitidos (${quota.assignedCount}/${quota.maxCompanies}). Contacta al administrador para ampliar tu cupo.`,
+        );
+      }
+    }
+
+    if (currentUser.role === Role.ADMIN && soltec_user_id) {
+      const targetDealer = await this.userRepository.findOne({
+        where: { id: soltec_user_id },
+      });
+      if (!targetDealer) {
+        throw new BadRequestException(
+          'El distribuidor o usuario asignado no existe',
+        );
+      }
+    }
+
     try {
       const externalServerUrl = this.configService.get<string>(
         'EXTERNAL_SERVER_URL',
@@ -45,17 +139,18 @@ export class CompanyService {
         );
       }
 
-      // Extraer nit y digito del body
-      const { nit, digito, ...dataToSend } = companyData;
-
       // Asignar valores por defecto para los campos de correo si no están presentes
       dataToSend.mail_host = dataToSend.mail_host || 'smtp.zeptomail.com';
       dataToSend.mail_port = dataToSend.mail_port || '587';
       dataToSend.mail_username = dataToSend.mail_username || 'emailapikey';
-      dataToSend.mail_password = dataToSend.mail_password || 'wSsVR60irxX3Xax6zTKpIug9nQlQVlnyQBkr31WhuXT/HKzHpcc/xRGbAQ6vT6UaETZvQGNBo+h7yh8I0Dpb3d0lnFsJWSiF9mqRe1U4J3x17qnvhDzIXmtYmxSMLYgNwQRsm2ZpE8wm+g==';
+      dataToSend.mail_password =
+        dataToSend.mail_password ||
+        'wSsVR60irxX3Xax6zTKpIug9nQlQVlnyQBkr31WhuXT/HKzHpcc/xRGbAQ6vT6UaETZvQGNBo+h7yh8I0Dpb3d0lnFsJWSiF9mqRe1U4J3x17qnvhDzIXmtYmxSMLYgNwQRsm2ZpE8wm+g==';
       dataToSend.mail_encryption = dataToSend.mail_encryption || 'tls';
-      dataToSend.mail_from_address = dataToSend.mail_from_address || 'facturador@tecnologiaydesarrollo.net';
-      dataToSend.mail_from_name = dataToSend.mail_from_name || 'Facturacion Electronica';
+      dataToSend.mail_from_address =
+        dataToSend.mail_from_address || 'facturador@tecnologiaydesarrollo.net';
+      dataToSend.mail_from_name =
+        dataToSend.mail_from_name || 'Facturacion Electronica';
 
       const url = `${externalServerUrl}/config/${nit}/${digito}`;
 
@@ -85,34 +180,55 @@ export class CompanyService {
         );
       }
 
-      // Actualizar solo el soltec_user_id
-      existingCompany.soltecUserId = currentUser.id;
+      // Asignar propietario / distribuidor según rol
+      if (currentUser.role === Role.DEALER) {
+        existingCompany.soltecUserId = currentUser.id;
+      } else if (currentUser.role === Role.ADMIN) {
+        if (soltec_user_id !== undefined) {
+          existingCompany.soltecUserId = soltec_user_id || null;
+        } else if (!existingCompany.soltecUserId) {
+          existingCompany.soltecUserId = currentUser.id;
+        }
+      }
+
+      if (expiration_date !== undefined) {
+        const normalizedExp = expiration_date || null;
+        if (
+          this.normalizeDateOnly(existingCompany.expirationDate) !==
+          normalizedExp
+        ) {
+          existingCompany.clientExpirationNotifiedAt = null;
+          existingCompany.clientExpirationNotifiedFor = null;
+        }
+        existingCompany.expirationDate = normalizedExp;
+      }
 
       if (existingCompany.tokenEmpresa === null) {
         existingCompany.tokenEmpresa = randomBytes(10).toString('hex');
         existingCompany.tokenPassword = randomBytes(10).toString('hex');
       }
 
-      const updatedCompany = await this.companyRepository.save(existingCompany);
+      const savedCompany = await this.companyRepository.save(existingCompany);
+      const reloadedCompany = await this.companyRepository.findOne({
+        where: { id: savedCompany.id },
+        relations: ['soltecUser'],
+      });
 
-      // Buscar el certificado asociado (si existe)
-      const certificate = await this.certificateRepository
-        .createQueryBuilder('certificate')
-        .where('certificate.company_id = :companyId', {
-          companyId: updatedCompany.id,
-        })
-        .getOne();
+      const certificate = await this.findLatestCertificate(savedCompany.id);
 
-      return this.mapToCompanyWithCertificateDto(updatedCompany, certificate);
-    } catch (error) {
-      console.log(error);
+      return this.mapToCompanyWithCertificateDto(
+        reloadedCompany || savedCompany,
+        certificate,
+      );
+    } catch (error: any) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
 
       // Si la respuesta del servidor externo tiene datos de error estructurados
       if (error.response?.data) {
         const errorData = error.response.data;
 
-        console.log('Error data', errorData);
-        // Si la respuesta tiene el formato de error de validación esperado
         if (errorData.message && errorData.errors) {
           throw new ExternalValidationException(
             errorData.message,
@@ -121,11 +237,66 @@ export class CompanyService {
         }
       }
 
-      // Error genérico si no tiene la estructura esperada
       throw new Error(
         `Error al crear compañía en servicio externo: ${error.response?.data?.message || error.message}`,
       );
     }
+  }
+
+  async updateCompanyManagement(
+    companyId: number,
+    dto: UpdateCompanyManagementDto,
+    currentUser: User,
+  ): Promise<CompanyWithCertificateDto> {
+    this.dealerAccessService.assertDealerOrAdmin(currentUser);
+    const company = await this.dealerAccessService.assertCanAccessCompanyById(
+      currentUser,
+      companyId,
+    );
+
+    if (dto.soltec_user_id !== undefined) {
+      if (currentUser.role !== Role.ADMIN) {
+        throw new ForbiddenException(
+          'Solo los administradores pueden asignar o reasignar distribuidores',
+        );
+      }
+
+      if (dto.soltec_user_id) {
+        const targetUser = await this.userRepository.findOne({
+          where: { id: dto.soltec_user_id },
+        });
+        if (!targetUser) {
+          throw new BadRequestException(
+            'El distribuidor o usuario seleccionado no existe',
+          );
+        }
+        company.soltecUserId = targetUser.id;
+      } else {
+        company.soltecUserId = null;
+      }
+    }
+
+    if (dto.expiration_date !== undefined) {
+      const normalizedExp = dto.expiration_date || null;
+      if (this.normalizeDateOnly(company.expirationDate) !== normalizedExp) {
+        company.clientExpirationNotifiedAt = null;
+        company.clientExpirationNotifiedFor = null;
+      }
+      company.expirationDate = normalizedExp;
+    }
+
+    await this.companyRepository.save(company);
+
+    const reloaded = await this.companyRepository.findOne({
+      where: { id: company.id },
+      relations: ['soltecUser'],
+    });
+    const certificate = await this.findLatestCertificate(company.id);
+
+    return this.mapToCompanyWithCertificateDto(
+      reloaded || company,
+      certificate,
+    );
   }
 
   async getCompaniesByUserPaginated(
@@ -138,19 +309,46 @@ export class CompanyService {
       sortBy = 'createdAt',
       sortOrder = 'DESC',
       dato,
+      expirationStatus,
+      dealerId,
     } = filterQuery;
 
     const offset = (page - 1) * limit;
 
-    let queryBuilder = this.companyRepository
+    const allowedSortFields = [
+      'createdAt',
+      'updatedAt',
+      'identificationNumber',
+      'expirationDate',
+      'id',
+    ];
+    const safeSortBy = allowedSortFields.includes(sortBy)
+      ? sortBy
+      : 'createdAt';
+    const safeSortOrder = sortOrder === 'ASC' ? 'ASC' : 'DESC';
+
+    const queryBuilder = this.companyRepository
       .createQueryBuilder('company')
       .leftJoinAndSelect('company.soltecUser', 'soltecUser')
-      .leftJoin('company.user', 'user');
+      .leftJoin('company.user', 'user')
+      .where('1 = 1');
 
-    // Filtro por rol de usuario
-    if (currentUser.role !== Role.ADMIN) {
-      queryBuilder = queryBuilder.where('company.soltec_user_id = :userId', {
+    // Filtro estricto por rol de usuario
+    if (currentUser.role === Role.DEALER) {
+      queryBuilder.andWhere('company.soltec_user_id = :userId', {
         userId: currentUser.id,
+      });
+    } else if (currentUser.role === Role.USER) {
+      if (currentUser.company_document) {
+        queryBuilder.andWhere('company.identification_number = :companyDoc', {
+          companyDoc: currentUser.company_document,
+        });
+      } else {
+        queryBuilder.andWhere('1 = 0');
+      }
+    } else if (currentUser.role === Role.ADMIN && dealerId) {
+      queryBuilder.andWhere('company.soltec_user_id = :dealerId', {
+        dealerId,
       });
     }
 
@@ -159,24 +357,31 @@ export class CompanyService {
       const cleanDato = dato.replace(/\*/g, '%');
       const searchTerm = cleanDato.includes('%') ? cleanDato : `%${cleanDato}%`;
 
-      const searchCondition =
-        '(company.identification_number LIKE :searchTerm OR company.merchant_registration LIKE :searchTerm OR user.name LIKE :searchTerm OR user.email LIKE :searchTerm)';
-
-      if (currentUser.role !== Role.ADMIN) {
-        // Ya hay una condición WHERE para el usuario, agregar AND
-        queryBuilder = queryBuilder.andWhere(searchCondition, {
-          searchTerm,
-        });
-      } else {
-        // No hay condición WHERE previa, usar WHERE
-        queryBuilder = queryBuilder.where(searchCondition, {
-          searchTerm,
-        });
-      }
+      queryBuilder.andWhere(
+        '(company.identification_number LIKE :searchTerm OR company.merchant_registration LIKE :searchTerm OR user.name LIKE :searchTerm OR user.email LIKE :searchTerm)',
+        { searchTerm },
+      );
     }
 
-    queryBuilder = queryBuilder
-      .orderBy(`company.${sortBy}`, sortOrder)
+    // Aplicar filtro de vencimiento del cliente
+    if (expirationStatus === 'expired') {
+      queryBuilder.andWhere(
+        'company.expiration_date IS NOT NULL AND company.expiration_date < CURDATE()',
+      );
+    } else if (expirationStatus === 'expiring_soon') {
+      queryBuilder.andWhere(
+        'company.expiration_date IS NOT NULL AND company.expiration_date >= CURDATE() AND company.expiration_date <= DATE_ADD(CURDATE(), INTERVAL 7 DAY)',
+      );
+    } else if (expirationStatus === 'valid') {
+      queryBuilder.andWhere(
+        'company.expiration_date IS NOT NULL AND company.expiration_date > DATE_ADD(CURDATE(), INTERVAL 7 DAY)',
+      );
+    } else if (expirationStatus === 'no_date') {
+      queryBuilder.andWhere('company.expiration_date IS NULL');
+    }
+
+    queryBuilder
+      .orderBy(`company.${safeSortBy}`, safeSortOrder)
       .skip(offset)
       .take(limit);
 
@@ -185,10 +390,7 @@ export class CompanyService {
     const companiesWithCertificates: CompanyWithCertificateDto[] = [];
 
     for (const company of companies) {
-      const certificate = await this.certificateRepository
-        .createQueryBuilder('certificate')
-        .where('certificate.company_id = :companyId', { companyId: company.id })
-        .getOne();
+      const certificate = await this.findLatestCertificate(company.id);
 
       const companyDto = await this.mapToCompanyWithCertificateDto(
         company,
@@ -209,8 +411,7 @@ export class CompanyService {
     companyId: number,
     currentUser: User,
   ): Promise<CompanyWithCertificateDto | null> {
-    // Verificar permisos
-    let company: Company;
+    let company: Company | null;
 
     if (currentUser.role === Role.ADMIN) {
       company = await this.companyRepository
@@ -218,7 +419,7 @@ export class CompanyService {
         .leftJoinAndSelect('company.soltecUser', 'soltecUser')
         .where('company.id = :companyId', { companyId })
         .getOne();
-    } else {
+    } else if (currentUser.role === Role.DEALER) {
       company = await this.companyRepository
         .createQueryBuilder('company')
         .leftJoinAndSelect('company.soltecUser', 'soltecUser')
@@ -227,17 +428,25 @@ export class CompanyService {
           userId: currentUser.id,
         })
         .getOne();
+    } else {
+      company = await this.companyRepository
+        .createQueryBuilder('company')
+        .leftJoinAndSelect('company.soltecUser', 'soltecUser')
+        .where(
+          'company.id = :companyId AND company.identification_number = :companyDoc',
+          {
+            companyId,
+            companyDoc: currentUser.company_document || '',
+          },
+        )
+        .getOne();
     }
 
     if (!company) {
       return null;
     }
 
-    // Buscar el certificado asociado
-    const certificate = await this.certificateRepository
-      .createQueryBuilder('certificate')
-      .where('certificate.company_id = :companyId', { companyId: company.id })
-      .getOne();
+    const certificate = await this.findLatestCertificate(company.id);
 
     return this.mapToCompanyWithCertificateDto(company, certificate);
   }
@@ -246,11 +455,7 @@ export class CompanyService {
    * Obtiene la lista de NITs de empresas asignadas a un usuario
    */
   async getAssignedCompanyNits(userId: string): Promise<string[]> {
-    const companies = await this.companyRepository.find({
-      select: ['identificationNumber'],
-      where: { soltecUserId: userId },
-    });
-    return companies.map((c) => c.identificationNumber).filter(Boolean);
+    return this.dealerAccessService.getAssignedCompanyNits(userId);
   }
 
   /**
@@ -264,10 +469,7 @@ export class CompanyService {
       throw new Error('El NIT es requerido');
     }
 
-    // Verificar permisos según el rol del usuario
-    let company: Company;
-
-    company = await this.companyRepository
+    const company = await this.companyRepository
       .createQueryBuilder('company')
       .leftJoinAndSelect('company.soltecUser', 'soltecUser')
       .where('company.identification_number = :nit', { nit: nit.trim() })
@@ -277,25 +479,61 @@ export class CompanyService {
       return null;
     }
 
-    // Si el usuario es DEALER, solo puede acceder a las empresas asignadas bajo su soltec_user_id
-    if (currentUser && currentUser.role === Role.DEALER) {
-      if (company.soltecUserId !== currentUser.id) {
-        throw new ForbiddenException('No tiene permisos para acceder a esta empresa');
+    if (currentUser) {
+      if (
+        currentUser.role === Role.DEALER &&
+        company.soltecUserId !== currentUser.id
+      ) {
+        throw new ForbiddenException(
+          'No tiene permisos para acceder a esta empresa',
+        );
+      }
+      if (
+        currentUser.role === Role.USER &&
+        company.identificationNumber !== currentUser.company_document
+      ) {
+        throw new ForbiddenException(
+          'No tiene permisos para acceder a esta empresa',
+        );
       }
     }
 
-    // Buscar el certificado asociado
-    const certificate = await this.certificateRepository
-      .createQueryBuilder('certificate')
-      .where('certificate.company_id = :companyId', { companyId: company.id })
-      .getOne();
+    const certificate = await this.findLatestCertificate(company.id);
 
     return this.mapToCompanyWithCertificateDto(company, certificate);
   }
 
+  private async findLatestCertificate(
+    companyId: number,
+  ): Promise<Certificate | null> {
+    return this.certificateRepository
+      .createQueryBuilder('certificate')
+      .where('certificate.company_id = :companyId', { companyId })
+      .orderBy('certificate.id', 'DESC')
+      .getOne();
+  }
+
+  private normalizeDateOnly(value: Date | string | null | undefined): string | null {
+    if (!value) {
+      return null;
+    }
+    if (value instanceof Date) {
+      if (Number.isNaN(value.getTime())) {
+        return null;
+      }
+      const year = value.getUTCFullYear();
+      const month = String(value.getUTCMonth() + 1).padStart(2, '0');
+      const day = String(value.getUTCDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    }
+    const str = String(value).trim();
+    const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
+    return match ? match[1] : null;
+  }
+
   private async mapToCompanyWithCertificateDto(
     company: Company,
-    certificate?: Certificate,
+    certificate?: Certificate | null,
   ): Promise<CompanyWithCertificateDto> {
     const user = await this.userDianRepository.findOne({
       where: { id: company.userId },
@@ -348,6 +586,12 @@ export class CompanyService {
       mailFromName: user?.mailFromName,
       tokenEmpresa: company.tokenEmpresa,
       tokenPassword: company.tokenPassword,
+      expirationDate: this.normalizeDateOnly(company.expirationDate),
+      clientExpirationNotifiedAt: company.clientExpirationNotifiedAt || null,
+      certificateExpirationNotifiedAt:
+        company.certificateExpirationNotifiedAt || null,
+      soltecUserName: company.soltecUser?.name || null,
+      soltecUserEmail: company.soltecUser?.email || null,
     };
   }
 
@@ -364,10 +608,7 @@ export class CompanyService {
       return null;
     }
 
-    const certificate = await this.certificateRepository
-      .createQueryBuilder('certificate')
-      .where('certificate.company_id = :companyId', { companyId: company.id })
-      .getOne();
+    const certificate = await this.findLatestCertificate(company.id);
 
     return this.mapToCompanyWithCertificateDto(company, certificate);
   }
@@ -468,7 +709,7 @@ export class CompanyService {
       );
 
       return Buffer.from(response.data);
-    } catch (error) {
+    } catch (error: any) {
       console.log('Error al obtener el logo:', error);
       throw new Error(
         `Error al obtener el logo de la compañía: ${error.message}`,

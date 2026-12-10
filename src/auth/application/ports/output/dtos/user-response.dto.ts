@@ -44,6 +44,9 @@ export class UserDataDto {
     example: '2024-01-15T10:30:00Z',
   })
   updatedAt: Date;
+
+  max_companies?: number | null;
+  assigned_companies_count?: number;
 }
 
 export class UserResponseDto {
@@ -99,4 +102,6 @@ export class InternalUserResponseDto {
   job_title_person_responsible: string;
   organization_department_person_responsible: string;
   document_person_responsible: string;
+  max_companies?: number | null;
+  assigned_companies_count?: number;
 } 

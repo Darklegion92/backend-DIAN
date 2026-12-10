@@ -1,10 +1,12 @@
 import { User } from '@/auth/domain/entities/user.entity';
+import { Role } from '@/auth/domain/enums/role.enum';
 import { CurrentUser } from '@/auth/presentation/decorators/current-user.decorator';
 import { JwtAuthGuard } from '@/auth/presentation/guards/jwt-auth.guard';
+import { DealerAccessService } from '@/common/infrastructure/services/dealer-access.service';
 import { ReceivedDocument } from '@/received-document/domain/entities/received-document.entity';
 import { PaginatedResult } from '@/received-document/domain/interfaces/paginated-result.interface';
 import { ReceivedDocumentService } from '@/received-document/application/services/received-document.service';
-import { Controller, Get, Query, UseGuards, Post, Body } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards, Post, Body, ForbiddenException } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags, ApiBody } from '@nestjs/swagger';
 import { ReceivedDocumentFilters } from '@/received-document/domain/interfaces/received-document-filters.interface';
 
@@ -15,6 +17,7 @@ import { ReceivedDocumentFilters } from '@/received-document/domain/interfaces/r
 export class ReceivedDocumentController {
     constructor(
         private readonly receivedDocumentService: ReceivedDocumentService,
+        private readonly dealerAccessService: DealerAccessService,
     ) { }
 
     @Get()
@@ -114,6 +117,7 @@ export class ReceivedDocumentController {
         example: 10
     })
     async findAll(
+        @CurrentUser() currentUser: User,
         @Query('number') number: string,
         @Query('startDate') startDate?: string,
         @Query('endDate') endDate?: string,
@@ -134,6 +138,19 @@ export class ReceivedDocumentController {
             page: page ? Number(page) : 1,
             limit: limit ? Number(limit) : 10
         };
+
+        if (currentUser.role === Role.DEALER) {
+            const assignedNits = await this.dealerAccessService.getAssignedCompanyNits(currentUser.id);
+            if (customer) {
+                if (!assignedNits.includes(customer.trim())) {
+                    throw new ForbiddenException('No tiene permisos para ver documentos recibidos de esta empresa');
+                }
+            } else {
+                filters.allowedCustomers = assignedNits;
+            }
+        } else if (currentUser.role !== Role.ADMIN) {
+            filters.customer = currentUser.company_document || '__NONE__';
+        }
 
         if (aceptacion === 0) {
             filters.aceptacion = false;

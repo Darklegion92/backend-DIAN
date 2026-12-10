@@ -14,6 +14,11 @@ import { LoggingInterceptor } from './infrastructure/interceptors/logging.interc
 import { GenerateDataService } from './infrastructure/services/generate-data.service';
 import { MailService } from './infrastructure/services/mail.service';
 import { WorkerPoolService } from './infrastructure/workers/worker-pool.service';
+import { DealerAccessService } from './infrastructure/services/dealer-access.service';
+import { NotificationMailService } from './infrastructure/services/notification-mail.service';
+import { Company } from '@/company/domain/entities/company.entity';
+import { UserDian } from '@/auth/domain/entities/userDian.entity';
+import { EmailBlackList } from '@/system/domain/entities/email-black-list.entity';
 
 @Global()
 @Module({
@@ -26,6 +31,7 @@ import { WorkerPoolService } from './infrastructure/workers/worker-pool.service'
       useFactory: (configService: ConfigService) => getTypeOrmConfig(configService),
       inject: [ConfigService],
     }),
+    TypeOrmModule.forFeature([Company, UserDian, EmailBlackList]),
     HttpModule,
     JwtModule.registerAsync({
       imports: [NestConfigModule],
@@ -43,9 +49,10 @@ import { WorkerPoolService } from './infrastructure/workers/worker-pool.service'
     RateLimitService,
     DatabaseUtilsService,
     GenerateDataService,
-    GenerateDataService,
     MailService,
     WorkerPoolService,
+    DealerAccessService,
+    NotificationMailService,
     {
       provide: APP_INTERCEPTOR,
       useClass: RateLimitInterceptor,
@@ -64,6 +71,8 @@ import { WorkerPoolService } from './infrastructure/workers/worker-pool.service'
     GenerateDataService,
     MailService,
     WorkerPoolService,
+    DealerAccessService,
+    NotificationMailService,
   ],
 })
 export class CommonModule {} 

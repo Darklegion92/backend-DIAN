@@ -29,11 +29,11 @@ export class Send {
   @Column({ name: 'next_consecutive', type: 'bigint', default: 1 })
   nextConsecutive: number;
 
-  @ManyToOne(() => Company)
+  @ManyToOne(() => Company, { createForeignKeyConstraints: false })
   @JoinColumn({ name: 'company_id' })
   company: Company;
 
-  @ManyToOne(() => TypeDocument)
+  @ManyToOne(() => TypeDocument, { createForeignKeyConstraints: false })
   @JoinColumn({ name: 'type_document_id' })
   typeDocument: TypeDocument;
 

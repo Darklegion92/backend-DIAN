@@ -8,6 +8,9 @@ import { CreateSoftwareDto } from '@/software/presentation/dtos/create-software.
 import { SoftwareService } from '@/software/application/services/software.service';
 import { ApiBearerAuth, ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/auth/presentation/guards/jwt-auth.guard';
+import { CurrentUser } from '@/auth/presentation/decorators/current-user.decorator';
+import { User } from '@/auth/domain/entities/user.entity';
+import { DealerAccessService } from '@/common/infrastructure/services/dealer-access.service';
 import { SoftwareResponseDto } from '../dtos/software-response.dto';
 
 @ApiTags('Software')
@@ -15,7 +18,10 @@ import { SoftwareResponseDto } from '../dtos/software-response.dto';
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 export class SoftwareController {
-  constructor(private readonly softwareService: SoftwareService) {}
+  constructor(
+    private readonly softwareService: SoftwareService,
+    private readonly dealerAccessService: DealerAccessService,
+  ) {}
 
   @Post('')
   @ApiOperation({
@@ -41,7 +47,13 @@ export class SoftwareController {
   })
   async createSoftware(
     @Body() createSoftwareDto: CreateSoftwareDto,
+    @CurrentUser() currentUser: User,
   ): Promise<SoftwareResponseDto> {
+    this.dealerAccessService.assertDealerOrAdmin(currentUser);
+    await this.dealerAccessService.assertCanAccessCompanyByApiToken(
+      currentUser,
+      createSoftwareDto.token,
+    );
     return this.softwareService.createSoftware(createSoftwareDto);
   }
 } 

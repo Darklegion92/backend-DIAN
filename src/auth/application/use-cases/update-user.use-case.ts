@@ -3,6 +3,7 @@ import { Inject } from '@nestjs/common';
 import { UserRepository } from '@/auth/infrastructure/persistence/repositories/user.repository';
 import { UpdateUserDto } from '@/auth/application/ports/input/dtos/update-user.dto';
 import { User } from '@/auth/domain/entities/user.entity';
+import { Role } from '@/auth/domain/enums/role.enum';
 import * as bcrypt from 'bcrypt';
 import { USER_REPOSITORY } from '@/auth/domain/repositories/user.repository.interface';
 
@@ -62,6 +63,14 @@ export class UpdateUserUseCase {
     if (updateUserDto.document_person_responsible) {
       user.document_person_responsible = updateUserDto.document_person_responsible;
     }
+
+    const targetRole = updateUserDto.role ?? user.role;
+    if (targetRole !== Role.DEALER) {
+      user.maxCompanies = null;
+    } else if (updateUserDto.max_companies !== undefined) {
+      user.maxCompanies = updateUserDto.max_companies;
+    }
+
     return this.userRepository.save(user);
   }
 } 

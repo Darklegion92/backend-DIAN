@@ -34,6 +34,7 @@ export class ReceivedDocumentRepository implements IReceivedDocumentRepository {
             rec_bienes,
             aceptacion,
             rechazo,
+            allowedCustomers,
             page = 1, 
             limit = 10 
         } = filters;
@@ -59,6 +60,14 @@ export class ReceivedDocumentRepository implements IReceivedDocumentRepository {
 
         if (customer) {
             queryBuilder.andWhere('rd.customer LIKE :customer', { customer: `%${customer}%` });
+        } else if (allowedCustomers !== undefined) {
+            if (allowedCustomers.length > 0) {
+                queryBuilder.andWhere('rd.customer IN (:...allowedCustomers)', {
+                    allowedCustomers,
+                });
+            } else {
+                queryBuilder.andWhere('1 = 0');
+            }
         }
 
         if (customer_name) {

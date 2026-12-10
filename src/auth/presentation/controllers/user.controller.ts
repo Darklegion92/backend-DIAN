@@ -13,6 +13,9 @@ import { UpdateUserDto } from '@/auth/application/ports/input/dtos/update-user.d
 import { ChangePasswordDto } from '@/auth/application/ports/input/dtos/change-password.dto';
 import { UserResponseDto, InternalUserResponseDto } from '@/auth/application/ports/output/dtos/user-response.dto';
 import { User } from '@/auth/domain/entities/user.entity';
+import { Role } from '@/auth/domain/enums/role.enum';
+import { UserRepository } from '@/auth/infrastructure/persistence/repositories/user.repository';
+import { DealerAccessService } from '@/common/infrastructure/services/dealer-access.service';
 import { CurrentUser } from '../decorators/current-user.decorator';
 import { PaginationQueryDto } from '@/common/presentation/dtos/pagination-query.dto';
 import { PaginatedResponseDto } from '@/common/presentation/dtos/paginated-response.dto';
@@ -29,6 +32,8 @@ export class UserController {
     private readonly getUsersPaginatedUseCase: GetUsersPaginatedUseCase,
     private readonly getCurrentUserUseCase: GetCurrentUserUseCase,
     private readonly changePasswordUseCase: ChangePasswordUseCase,
+    private readonly userRepository: UserRepository,
+    private readonly dealerAccessService: DealerAccessService,
   ) {}
 
   @Get('currentUser')
@@ -201,8 +206,46 @@ export class UserController {
       }
     }
   })
-  async findAllPaginated(@Query() paginationQuery: PaginationQueryDto): Promise<PaginatedResponseDto<InternalUserResponseDto>> {
-    return this.getUsersPaginatedUseCase.execute(paginationQuery);
+  async findAllPaginated(
+    @Query() paginationQuery: PaginationQueryDto,
+    @Query('role') role: Role | undefined,
+    @CurrentUser() currentUser: User,
+  ): Promise<PaginatedResponseDto<InternalUserResponseDto>> {
+    this.dealerAccessService.assertAdmin(currentUser);
+    return this.getUsersPaginatedUseCase.execute(paginationQuery, role);
+  }
+
+  @Get('dealers')
+  @ApiOperation({
+    summary: 'Listar distribuidores (DEALER)',
+    description: 'Obtiene todos los usuarios con rol DEALER y el conteo de clientes asignados. Solo accesible para ADMIN.',
+  })
+  async findDealers(
+    @CurrentUser() currentUser: User,
+  ): Promise<Array<{
+    id: string;
+    username: string;
+    name: string;
+    email: string;
+    role: Role;
+    max_companies: number | null;
+    assigned_companies_count: number;
+  }>> {
+    this.dealerAccessService.assertAdmin(currentUser);
+    const [dealers, countMap] = await Promise.all([
+      this.userRepository.findByRole(Role.DEALER),
+      this.dealerAccessService.getAssignedCompaniesCountMap(),
+    ]);
+
+    return dealers.map((dealer) => ({
+      id: dealer.id,
+      username: dealer.username,
+      name: dealer.name,
+      email: dealer.email,
+      role: dealer.role,
+      max_companies: dealer.maxCompanies ?? null,
+      assigned_companies_count: countMap.get(dealer.id) || 0,
+    }));
   }
 
   @Get(':id')
@@ -251,7 +294,11 @@ export class UserController {
       }
     }
   })
-  async findOne(@Param('id') id: string): Promise<InternalUserResponseDto> {
+  async findOne(
+    @Param('id') id: string,
+    @CurrentUser() currentUser: User,
+  ): Promise<InternalUserResponseDto> {
+    this.dealerAccessService.assertAdmin(currentUser);
     return this.getUserByIdUseCase.execute(id);
   }
 
@@ -321,7 +368,11 @@ export class UserController {
       }
     }
   })
-  async create(@Body() createUserDto: CreateUserDto): Promise<User> {
+  async create(
+    @Body() createUserDto: CreateUserDto,
+    @CurrentUser() currentUser: User,
+  ): Promise<User> {
+    this.dealerAccessService.assertAdmin(currentUser);
     return this.createUserUseCase.execute(createUserDto);
   }
 
@@ -389,7 +440,9 @@ export class UserController {
   async update(
     @Param('id') id: string,
     @Body() updateUserDto: UpdateUserDto,
+    @CurrentUser() currentUser: User,
   ): Promise<User> {
+    this.dealerAccessService.assertAdmin(currentUser);
     return this.updateUserUseCase.execute(id, updateUserDto);
   }
 } 

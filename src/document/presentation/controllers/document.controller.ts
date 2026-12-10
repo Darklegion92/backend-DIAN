@@ -378,8 +378,20 @@ export class DocumentController {
     }
   })
   async sendDocumentElectronic(
-    @Body() sendDocumentElectronicDto: SendDocumentElectronicDto
+    @Body() sendDocumentElectronicDto: SendDocumentElectronicDto,
+    @CurrentUser() currentUser: User,
   ): Promise<SendDocumentElectronicResponse> {
+    if (currentUser.role === Role.DEALER) {
+      const assignedNits = await this.companyService.getAssignedCompanyNits(currentUser.id);
+      if (!assignedNits.includes(sendDocumentElectronicDto.nit)) {
+        throw new ForbiddenException('No tiene permisos para enviar documentos de esta empresa');
+      }
+    } else if (currentUser.role !== Role.ADMIN) {
+      if (currentUser.company_document !== sendDocumentElectronicDto.nit) {
+        throw new ForbiddenException('No tiene permisos para enviar documentos de esta empresa');
+      }
+    }
+
     this.logger.log('Iniciando envío de documento electrónico');
     this.logger.debug('Datos del documento:', {
       number: sendDocumentElectronicDto.number,
@@ -440,6 +452,16 @@ export class DocumentController {
     }
   })
   async sendEmail(@Body() sendEmailDto: SendEmailDto, @CurrentUser() currentUser: User): Promise<EnviarCorreoResponseDto> {
+    if (currentUser.role === Role.DEALER) {
+      const assignedNits = await this.companyService.getAssignedCompanyNits(currentUser.id);
+      if (!assignedNits.includes(sendEmailDto.document_company)) {
+        throw new ForbiddenException('No tiene permisos para enviar correos de esta empresa');
+      }
+    } else if (currentUser.role !== Role.ADMIN) {
+      if (currentUser.company_document !== sendEmailDto.document_company) {
+        throw new ForbiddenException('No tiene permisos para enviar correos de esta empresa');
+      }
+    }
 
     this.logger.log('Iniciando envío de documento electrónico a un email');
     this.logger.debug('Datos del documento:', {
@@ -500,8 +522,20 @@ export class DocumentController {
 
   async downloadPDF(
     @Query() queryParams: DownloadPDFDto,
+    @CurrentUser() currentUser: User,
     @Res() res: any
   ): Promise<void> {
+    if (currentUser.role === Role.DEALER) {
+      const assignedNits = await this.companyService.getAssignedCompanyNits(currentUser.id);
+      if (!assignedNits.includes(queryParams.company_document)) {
+        throw new ForbiddenException('No tiene permisos para descargar documentos de esta empresa');
+      }
+    } else if (currentUser.role !== Role.ADMIN) {
+      if (currentUser.company_document !== queryParams.company_document) {
+        throw new ForbiddenException('No tiene permisos para descargar documentos de esta empresa');
+      }
+    }
+
     this.logger.log('Iniciando descarga de documento PDF');
     this.logger.debug('Parámetros de consulta:', JSON.stringify(queryParams, null, 2));
 

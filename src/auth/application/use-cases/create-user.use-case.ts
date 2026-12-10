@@ -2,6 +2,7 @@ import { Injectable, ConflictException } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
 import { CreateUserDto } from '@/auth/application/ports/input/dtos/create-user.dto';
 import { User } from '@/auth/domain/entities/user.entity';
+import { Role } from '@/auth/domain/enums/role.enum';
 import { USER_REPOSITORY } from '@/auth/domain/repositories/user.repository.interface';
 import * as bcrypt from 'bcrypt';
 import { UserRepository } from '@/auth/infrastructure/persistence/repositories/user.repository';
@@ -33,6 +34,10 @@ export class CreateUserUseCase {
     user.job_title_person_responsible = createUserDto.job_title_person_responsible || '';
     user.organization_department_person_responsible = createUserDto.organization_department_person_responsible || '';
     user.document_person_responsible = createUserDto.document_person_responsible || '';
+    user.maxCompanies =
+      createUserDto.role === Role.DEALER
+        ? (createUserDto.max_companies ?? null)
+        : null;
     
     return this.userRepository.save(user);
   }

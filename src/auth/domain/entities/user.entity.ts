@@ -152,4 +152,17 @@ export class User {
     nullable: true,
   })
   organization_department_person_responsible: string;
+
+  @ApiProperty({
+    description: 'Límite máximo de empresas/clientes que puede crear un distribuidor (null = sin límite)',
+    example: 10,
+    nullable: true,
+  })
+  @Column({
+    name: 'max_companies',
+    type: 'int',
+    nullable: true,
+    default: null,
+  })
+  maxCompanies: number | null;
 }

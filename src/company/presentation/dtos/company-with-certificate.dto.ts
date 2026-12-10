@@ -255,4 +255,35 @@ export class CompanyWithCertificateDto {
     nullable: true,
   })
   tokenPassword?: string;
+
+  @ApiPropertyOptional({
+    description: 'Fecha de vencimiento del servicio del cliente (YYYY-MM-DD)',
+    example: '2026-12-31',
+    nullable: true,
+  })
+  expirationDate?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Fecha y hora del último recordatorio de vencimiento del cliente',
+    nullable: true,
+  })
+  clientExpirationNotifiedAt?: Date | null;
+
+  @ApiPropertyOptional({
+    description: 'Fecha y hora del último recordatorio de vencimiento del certificado',
+    nullable: true,
+  })
+  certificateExpirationNotifiedAt?: Date | null;
+
+  @ApiPropertyOptional({
+    description: 'Nombre del usuario/distribuidor Soltec asignado',
+    nullable: true,
+  })
+  soltecUserName?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Correo del usuario/distribuidor Soltec asignado',
+    nullable: true,
+  })
+  soltecUserEmail?: string | null;
 } 

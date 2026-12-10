@@ -31,7 +31,8 @@ export class UserRepository implements IUserRepository {
     last_name_person_responsible: true,
     job_title_person_responsible: true,
     organization_department_person_responsible: true,
-    document_person_responsible: true
+    document_person_responsible: true,
+    maxCompanies: true,
   };
 
   constructor(
@@ -46,11 +47,15 @@ export class UserRepository implements IUserRepository {
     });
   }
 
-  async findAllPaginated(paginationQuery: PaginationQueryDto): Promise<PaginatedUsers> {
+  async findAllPaginated(
+    paginationQuery: PaginationQueryDto,
+    role?: Role,
+  ): Promise<PaginatedUsers> {
     const { page = 1, limit = 10, sortBy = 'createdAt', sortOrder = 'DESC' } = paginationQuery;
     const offset = paginationQuery.getOffset();
     
     const [users, total] = await this.userRepository.findAndCount({
+      ...(role ? { where: { role } } : {}),
       select: this.defaultSelectFields,
       order: { [sortBy]: sortOrder },
       skip: offset,

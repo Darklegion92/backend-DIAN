@@ -6,6 +6,7 @@ import {
   UpdateDateColumn,
   ManyToOne,
   JoinColumn,
+  Index,
 } from 'typeorm';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { User } from '@/auth/domain/entities/user.entity';
@@ -27,7 +28,7 @@ export class Company {
   @Column({ name: 'user_id', type: 'bigint', unsigned: true })
   userId: number;
 
-  @ManyToOne(() => UserDian)
+  @ManyToOne(() => UserDian, { createForeignKeyConstraints: false })
   @JoinColumn({ name: 'user_id' })
   user: UserDian;
 
@@ -305,6 +306,7 @@ export class Company {
     description: 'ID del usuario Soltec asignado a la empresa',
     example: 'uuid-string-here',
   })
+  @Index('IDX_companies_soltec_user_id')
   @Column({ name: 'soltec_user_id', type: 'varchar', length: 50, nullable: true })
   soltecUserId: string;
 
@@ -312,7 +314,7 @@ export class Company {
     description: 'Usuario Soltec responsable de la empresa',
     type: () => User,
   })
-  @ManyToOne(() => User, { nullable: true })
+  @ManyToOne(() => User, { nullable: true, createForeignKeyConstraints: false })
   @JoinColumn({ name: 'soltec_user_id' })
   soltecUser: User;
 
@@ -328,5 +330,42 @@ export class Company {
     example: '1234567dfsfsfs890',
   })
   @Column({ name: 'tokenPassword', type: 'varchar', length: 20, nullable: true })
-  tokenPassword: string;   
-} 
+  tokenPassword: string;
+
+  @ApiPropertyOptional({
+    description: 'Fecha de vencimiento del servicio para el cliente (YYYY-MM-DD)',
+    example: '2026-12-31',
+    nullable: true,
+  })
+  @Index('IDX_companies_expiration_date')
+  @Column({ name: 'expiration_date', type: 'date', nullable: true })
+  expirationDate: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Última fecha/hora en que se envió recordatorio de vencimiento del cliente',
+    nullable: true,
+  })
+  @Column({ name: 'client_expiration_notified_at', type: 'datetime', nullable: true })
+  clientExpirationNotifiedAt: Date | null;
+
+  @ApiPropertyOptional({
+    description: 'Fecha de vencimiento del cliente para la cual ya se envió recordatorio',
+    nullable: true,
+  })
+  @Column({ name: 'client_expiration_notified_for', type: 'date', nullable: true })
+  clientExpirationNotifiedFor: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Última fecha/hora en que se envió recordatorio de vencimiento del certificado',
+    nullable: true,
+  })
+  @Column({ name: 'certificate_expiration_notified_at', type: 'datetime', nullable: true })
+  certificateExpirationNotifiedAt: Date | null;
+
+  @ApiPropertyOptional({
+    description: 'Fecha de vencimiento del certificado para la cual ya se envió recordatorio',
+    nullable: true,
+  })
+  @Column({ name: 'certificate_expiration_notified_for', type: 'date', nullable: true })
+  certificateExpirationNotifiedFor: string | null;
+}

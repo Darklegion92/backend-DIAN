@@ -50,7 +50,7 @@ export class Certificate {
     description: 'Empresa asociada al certificado',
     type: () => Company,
   })
-  @ManyToOne(() => Company)
+  @ManyToOne(() => Company, { createForeignKeyConstraints: false })
   @JoinColumn({ name: 'company_id' })
   company: Company;
 

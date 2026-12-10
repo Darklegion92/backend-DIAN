@@ -26,7 +26,7 @@ export class Software {
   @Column({ name: 'url', type: 'varchar' })
   url: string;
 
-  @ManyToOne(() => Company)
+  @ManyToOne(() => Company, { createForeignKeyConstraints: false })
   @JoinColumn({ name: 'company_id' })
   company: Company;
 

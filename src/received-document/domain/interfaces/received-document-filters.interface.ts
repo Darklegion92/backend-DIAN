@@ -164,6 +164,8 @@ export class ReceivedDocumentFilters {
         example: 10
     })
     limit?: number;
+
+    allowedCustomers?: string[];
 }
 
 export interface ImapReceiptAcknowledgmentRequest {

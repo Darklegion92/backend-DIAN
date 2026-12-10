@@ -112,7 +112,7 @@ export class Document {
   @Column({ name: 'payload_aceptacion', type: 'json', nullable: true })
   payloadAceptacion: any;
 
-  @ManyToOne(() => TypeDocument)
+  @ManyToOne(() => TypeDocument, { createForeignKeyConstraints: false })
   @JoinColumn({ name: 'type_document_id' })
   typeDocument: TypeDocument;
 

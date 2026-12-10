@@ -24,7 +24,8 @@ describe('CreateUserUseCase', () => {
     last_name_person_responsible: 'Doe',
     job_title_person_responsible: 'Dev',
     organization_department_person_responsible: 'IT',
-    document_person_responsible: '987'
+    document_person_responsible: '987',
+    maxCompanies: null,
   };
 
   beforeEach(async () => {
@@ -66,6 +67,7 @@ describe('CreateUserUseCase', () => {
         ...createUserDto,
         password: 'hashedPassword',
         id: 'uuid',
+        maxCompanies: null,
         createdAt: new Date(),
         updatedAt: new Date()
       };

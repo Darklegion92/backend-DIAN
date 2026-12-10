@@ -8,9 +8,10 @@ import {
   IsPositive,
   Min,
   Max,
-  IsOptional
+  IsOptional,
+  ValidateIf
 } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateCompanyExternalDto {
   @ApiProperty({
@@ -266,4 +267,26 @@ export class CreateCompanyExternalDto {
   @IsOptional()
   @IsString()
   mail_from_name?: string;
+
+  @ApiPropertyOptional({
+    description: 'Fecha de vencimiento del servicio para el cliente (YYYY-MM-DD)',
+    example: '2026-12-31',
+    nullable: true,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== '')
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'La fecha de vencimiento debe tener formato YYYY-MM-DD',
+  })
+  expiration_date?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'ID del distribuidor (DEALER) asignado (solo aplicable cuando crea ADMIN)',
+    example: 'a1b2c3d4-e5f6-7890-ab12-cd34ef567890',
+    nullable: true,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  soltec_user_id?: string | null;
 } 
