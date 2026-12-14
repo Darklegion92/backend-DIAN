@@ -24,6 +24,7 @@ export class InitService implements OnModuleInit {
       await this.createAppVersionsTableIfNotExists();
       await this.checkAndAddCompanyColumns();
       await this.createRadianAutomationTablesIfNotExists();
+      await this.checkAndAddRadianAutomationColumns();
       await this.createDefaultAdmin();
     } catch (error) {
       if (error instanceof Error) {
@@ -40,6 +41,7 @@ export class InitService implements OnModuleInit {
           CREATE TABLE IF NOT EXISTS \`company_radian_configs\` (
             \`id\` bigint(20) unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
             \`company_id\` bigint(20) unsigned NOT NULL UNIQUE,
+            \`company_code\` varchar(50) NULL,
             \`result_emails\` varchar(1000) NOT NULL,
             \`amount_tolerance\` decimal(10,2) NOT NULL DEFAULT 1.00,
             \`auto_apply_events\` tinyint(1) NOT NULL DEFAULT 1,
@@ -201,6 +203,62 @@ export class InitService implements OnModuleInit {
     for (const table of tables) {
       await this.dataSource.query(table.sql);
       this.logger.log(`✅ Tabla ${table.name} verificada/creada exitosamente`);
+    }
+  }
+
+  private async checkAndAddRadianAutomationColumns() {
+    const columnMigrations: Array<{
+      table: string;
+      column: string;
+      definition: string;
+    }> = [
+      {
+        table: 'company_radian_configs',
+        column: 'company_code',
+        definition: 'VARCHAR(50) NULL AFTER `company_id`',
+      },
+    ];
+
+    const checkColumnSQL = `
+      SELECT COUNT(*) AS count
+      FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = ?
+        AND COLUMN_NAME = ?
+    `;
+
+    for (const migration of columnMigrations) {
+      try {
+        const result = await this.dataSource.query(checkColumnSQL, [
+          migration.table,
+          migration.column,
+        ]);
+
+        if (Number(result?.[0]?.count ?? 0) === 0) {
+          this.logger.warn(
+            `Aplicando migración automática: agregando columna ${migration.column} a ${migration.table}...`,
+          );
+          await this.dataSource.query(
+            `ALTER TABLE \`${migration.table}\` ADD COLUMN \`${migration.column}\` ${migration.definition}`,
+          );
+          this.logger.warn(
+            `✅ Columna ${migration.column} agregada a ${migration.table} exitosamente`,
+          );
+        }
+      } catch (error: any) {
+        const isDuplicateColumn =
+          error?.errno === 1060 || error?.code === 'ER_DUP_FIELDNAME';
+        if (isDuplicateColumn) {
+          this.logger.log(
+            `Columna ${migration.column} ya existe en ${migration.table}`,
+          );
+          continue;
+        }
+        this.logger.error(
+          `❌ Error verificando/agregando columna ${migration.column} en ${migration.table}:`,
+          error instanceof Error ? error.message : String(error),
+        );
+      }
     }
   }
 
