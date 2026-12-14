@@ -119,6 +119,18 @@ export class RadianReportMailerService {
     skippedSheet.getRow(1).font = { bold: true };
 
     for (const item of items) {
+      const normalizedDocType = (item.excelDocumentType || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+      if (
+        normalizedDocType.includes('nota de credito') ||
+        normalizedDocType.includes('nota credito')
+      ) {
+        continue;
+      }
+
       if (
         item.reviewStatus === RadianReviewStatus.SKIPPED_NON_INVOICE ||
         item.reviewStatus === RadianReviewStatus.SKIPPED_NOT_RECEIVED ||

@@ -15,6 +15,18 @@ import { BranchDocumentClientService } from '../../infrastructure/services/branc
 
 @Injectable()
 export class RadianCrossCheckService {
+  isCreditNoteType(docType?: string | null): boolean {
+    const normalized = (docType || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+    return (
+      normalized.includes('nota de credito') ||
+      normalized.includes('nota credito')
+    );
+  }
+
   normalizeNit(raw?: string | null): string {
     const trimmed = (raw || '').trim();
     if (!trimmed) return '';
@@ -115,6 +127,10 @@ export class RadianCrossCheckService {
     const items: Partial<RadianReviewItem>[] = [];
 
     for (const row of rows) {
+      if (this.isCreditNoteType(row.documentType)) {
+        continue;
+      }
+
       const baseItem: Partial<RadianReviewItem> = {
         batchId,
         companyId,

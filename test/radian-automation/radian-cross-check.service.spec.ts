@@ -136,7 +136,36 @@ describe('RadianCrossCheckService', () => {
     expect(items[0].radianStatus).toBe(RadianEventApplyStatus.SKIPPED_NOT_CREDIT);
   });
 
-  it('should flag INVALID_EXCEL_ROW when PREFIX or FOLIO is missing and skip non-invoices', () => {
+  it('should flag DISCREPANCY or NOT_FOUND_IN_BRANCHES on cash invoices (Forma de Pago = 1) when validation fails', () => {
+    const discrepancyCash = makeRow({
+      paymentForm: '1',
+      isCredit: false,
+      totalAmount: 999999,
+    });
+    const missingCash = makeRow({
+      folio: '9999',
+      documentNumber: 'FE9999',
+      normalizedNumber: 'FE9999',
+      paymentForm: '1',
+      isCredit: false,
+    });
+
+    const items = service.crossCheckRows(
+      'batch-1',
+      1,
+      [discrepancyCash, missingCash],
+      [makeBranchDoc()],
+      1.0,
+    );
+
+    expect(items).toHaveLength(2);
+    expect(items[0].reviewStatus).toBe(RadianReviewStatus.DISCREPANCY);
+    expect(items[0].radianStatus).toBe(RadianEventApplyStatus.SKIPPED_REVIEW_FAILED);
+    expect(items[1].reviewStatus).toBe(RadianReviewStatus.NOT_FOUND_IN_BRANCHES);
+    expect(items[1].radianStatus).toBe(RadianEventApplyStatus.SKIPPED_REVIEW_FAILED);
+  });
+
+  it('should flag INVALID_EXCEL_ROW when PREFIX or FOLIO is missing, exclude credit notes completely, and skip other non-invoices', () => {
     const rows = [
       makeRow({ prefix: '', documentNumber: '3600', missingFields: [MismatchField.PREFIX] }),
       makeRow({
@@ -144,14 +173,21 @@ describe('RadianCrossCheckService', () => {
         isInvoice: false,
         missingFields: [],
       }),
+      makeRow({
+        documentType: 'Nota de débito electrónica',
+        isInvoice: false,
+        missingFields: [],
+      }),
     ];
 
     const items = service.crossCheckRows('batch-1', 1, rows, [], 1.0);
 
+    expect(items).toHaveLength(2);
     expect(items[0].reviewStatus).toBe(RadianReviewStatus.INVALID_EXCEL_ROW);
     expect(items[0].mismatchFields).toEqual([MismatchField.PREFIX]);
     expect(items[0].radianStatus).toBe(RadianEventApplyStatus.SKIPPED_REVIEW_FAILED);
 
+    expect(items[1].excelDocumentType).toBe('Nota de débito electrónica');
     expect(items[1].reviewStatus).toBe(RadianReviewStatus.SKIPPED_NON_INVOICE);
     expect(items[1].radianStatus).toBe(RadianEventApplyStatus.SKIPPED_NOT_INVOICE);
   });

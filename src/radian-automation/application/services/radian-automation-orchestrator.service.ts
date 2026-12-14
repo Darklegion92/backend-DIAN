@@ -232,9 +232,19 @@ export class RadianAutomationOrchestratorService {
       throw new BadRequestException('El archivo Excel no contiene filas válidas');
     }
 
+    const processableRows = parsed.rows.filter(
+      (r) => !this.crossCheckService.isCreditNoteType(r.documentType),
+    );
+    const omittedCreditNotes = parsed.rows.length - processableRows.length;
+    if (processableRows.length === 0) {
+      throw new BadRequestException(
+        'El archivo Excel no contiene facturas válidas para procesar (solo notas crédito o filas vacías)',
+      );
+    }
+
     // Validar que el NIT Receptor de filas recibidas corresponda a la compañía
     const companyNit = this.crossCheckService.normalizeNit(company.identificationNumber);
-    const foreignRow = parsed.rows.find(
+    const foreignRow = processableRows.find(
       (r) =>
         r.isReceived &&
         r.receiverDocument &&
@@ -257,7 +267,7 @@ export class RadianAutomationOrchestratorService {
       dryRun,
       dateFrom: input.dateFrom,
       dateTo: input.dateTo,
-      totalExcelRows: parsed.totalRows,
+      totalExcelRows: processableRows.length,
     });
 
     const saveStartMs = Date.now();
@@ -267,14 +277,14 @@ export class RadianAutomationOrchestratorService {
     const dispatchStartMs = Date.now();
     const dispatchMode = await this.enqueueOrRunInBackground(
       savedBatch.id,
-      parsed.rows,
+      processableRows,
       this.toUserSnapshot(currentUser),
     );
     const dispatchMs = Date.now() - dispatchStartMs;
 
     this.logBatchStep(
       savedBatch.id,
-      `[UPLOAD] Excel="${file.originalname}" (${parsed.totalRows} filas) parse=${parseMs}ms saveDB=${saveMs}ms dispatch=${dispatchMode}(${dispatchMs}ms) rango=${input.dateFrom}..${input.dateTo} dryRun=${dryRun}`,
+      `[UPLOAD] Excel="${file.originalname}" (${processableRows.length} filas procesables, ${omittedCreditNotes} notas crédito omitidas) parse=${parseMs}ms saveDB=${saveMs}ms dispatch=${dispatchMode}(${dispatchMs}ms) rango=${input.dateFrom}..${input.dateTo} dryRun=${dryRun}`,
     );
 
     return Object.assign(savedBatch, { notifyEmails: config.resultEmails });
