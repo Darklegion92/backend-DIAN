@@ -34,11 +34,11 @@ export class CompanyBranch {
   code: string | null;
 
   @ApiPropertyOptional({
-    example: '001',
+    example: '001,002',
     description:
-      'Código de empresa en SysPlus para seleccionar la carpeta Firebird en esta sucursal (ej. 001, 002)',
+      'Códigos de empresa en SysPlus (separados por coma) para seleccionar las carpetas Firebird en esta sucursal (ej. 001, 002)',
   })
-  @Column({ name: 'company_code', type: 'varchar', length: 50, nullable: true })
+  @Column({ name: 'company_code', type: 'varchar', length: 500, nullable: true })
   companyCode: string | null;
 
   @ApiProperty({ enum: BranchConnectionMode, example: BranchConnectionMode.TUNNEL })

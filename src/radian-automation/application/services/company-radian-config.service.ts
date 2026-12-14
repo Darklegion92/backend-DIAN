@@ -25,6 +25,11 @@ import {
 import { BranchDocumentClientService } from '../../infrastructure/services/branch-document-client.service';
 import { BranchTunnelService } from '../../infrastructure/services/branch-tunnel.service';
 import { CredentialsCryptoService } from '../../infrastructure/services/credentials-crypto.service';
+import {
+  parseCompanyCodes,
+  serializeCompanyCodes,
+  validateAndNormalizeCompanyCodes,
+} from '../../domain/utils/company-code.util';
 
 export interface UpsertRadianConfigInput {
   resultEmails: string;
@@ -38,6 +43,7 @@ export interface CreateBranchInput {
   name: string;
   code?: string;
   companyCode?: string;
+  companyCodes?: string[];
   serviceUrl?: string;
   authType?: BranchAuthType;
   authLoginUrl?: string;
@@ -50,6 +56,7 @@ export interface UpdateBranchInput {
   name?: string;
   code?: string;
   companyCode?: string;
+  companyCodes?: string[];
   serviceUrl?: string;
   authType?: BranchAuthType;
   authLoginUrl?: string;
@@ -64,6 +71,7 @@ export interface SafeBranchDto {
   name: string;
   code: string | null;
   companyCode: string | null;
+  companyCodes: string[];
   serviceUrl: string;
   authType: BranchAuthType;
   authLoginUrl: string | null;
@@ -208,6 +216,7 @@ export class CompanyRadianConfigService {
       name: branch.name,
       code: branch.code,
       companyCode: branch.companyCode ?? null,
+      companyCodes: parseCompanyCodes(branch.companyCode),
       serviceUrl: branch.serviceUrl,
       authType: branch.authType,
       authLoginUrl: branch.authLoginUrl,
@@ -249,6 +258,10 @@ export class CompanyRadianConfigService {
     await this.resolveAuthorizedCompany(companyId, currentUser);
 
     const mode = input.connectionMode ?? BranchConnectionMode.HTTP;
+    const normalizedCodes = validateAndNormalizeCompanyCodes(
+      input.companyCodes !== undefined ? input.companyCodes : input.companyCode,
+    );
+    const serializedCompanyCode = serializeCompanyCodes(normalizedCodes);
 
     if (mode === BranchConnectionMode.TUNNEL) {
       const tunnelToken = randomBytes(32).toString('base64url');
@@ -260,7 +273,7 @@ export class CompanyRadianConfigService {
         connectionMode: BranchConnectionMode.TUNNEL,
         name: input.name.trim(),
         code: input.code?.trim() || null,
-        companyCode: input.companyCode?.trim() || null,
+        companyCode: serializedCompanyCode,
         tunnelTokenHash,
         tunnelConnectedAt: null,
         serviceUrl: input.serviceUrl?.trim() || '',
@@ -291,7 +304,7 @@ export class CompanyRadianConfigService {
       connectionMode: BranchConnectionMode.HTTP,
       name: input.name.trim(),
       code: input.code?.trim() || null,
-      companyCode: input.companyCode?.trim() || null,
+      companyCode: serializedCompanyCode,
       tunnelTokenHash: null,
       tunnelConnectedAt: null,
       serviceUrl: input.serviceUrl.trim(),
@@ -327,8 +340,11 @@ export class CompanyRadianConfigService {
 
     if (input.name !== undefined) branch.name = input.name.trim();
     if (input.code !== undefined) branch.code = input.code ? input.code.trim() : null;
-    if (input.companyCode !== undefined) {
-      branch.companyCode = input.companyCode ? input.companyCode.trim() : null;
+    if (input.companyCodes !== undefined || input.companyCode !== undefined) {
+      const normalizedCodes = validateAndNormalizeCompanyCodes(
+        input.companyCodes !== undefined ? input.companyCodes : input.companyCode,
+      );
+      branch.companyCode = serializeCompanyCodes(normalizedCodes);
     }
     if (input.serviceUrl !== undefined) branch.serviceUrl = input.serviceUrl.trim();
     if (input.authType !== undefined) branch.authType = input.authType;
@@ -451,9 +467,42 @@ export class CompanyRadianConfigService {
       throw new NotFoundException(`Sucursal ${branchId} no encontrada`);
     }
 
-    return this.branchClient.testConnection(
-      branch,
-      branch.companyCode?.trim() || undefined,
+    const codes = parseCompanyCodes(branch.companyCode);
+    if (codes.length <= 1) {
+      return this.branchClient.testConnection(branch, codes[0]);
+    }
+
+    const totalStarted = Date.now();
+    const companyResults: Array<{
+      companyCode: string;
+      success: boolean;
+      message: string;
+      latencyMs: number;
+    }> = [];
+
+    for (const code of codes) {
+      const res = await this.branchClient.testConnection(branch, code);
+      companyResults.push({
+        companyCode: code,
+        success: res.success,
+        message: res.message,
+        latencyMs: res.latencyMs,
+      });
+    }
+
+    const allOk = companyResults.every((r) => r.success);
+    const summaryParts = companyResults.map((r) =>
+      r.success ? `${r.companyCode}: OK (${r.latencyMs} ms)` : `${r.companyCode}: ${r.message}`,
     );
+
+    return {
+      success: allOk,
+      status: allOk ? 'ok' : 'error',
+      message: allOk
+        ? `Conexión exitosa con ${codes.length} empresas SysPlus (${summaryParts.join(' | ')})`
+        : `Resultado empresas SysPlus — ${summaryParts.join(' | ')}`,
+      latencyMs: Date.now() - totalStarted,
+      companyResults,
+    };
   }
 }

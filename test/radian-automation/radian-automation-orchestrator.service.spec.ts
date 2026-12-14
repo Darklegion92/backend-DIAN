@@ -370,4 +370,158 @@ describe('RadianAutomationOrchestratorService', () => {
     expect(result.status).toBe(RadianBatchStatus.COMPLETED);
     expect(result.totalMatchedOk).toBe(1);
   });
+
+  it('should query all configured SysPlus company codes for a single branch', async () => {
+    const configRepo = createMockRepo();
+    const branchRepo = createMockRepo();
+    const batchRepo = createMockRepo();
+    const branchDocRepo = createMockRepo();
+    const reviewItemRepo = createMockRepo();
+
+    const batch = {
+      id: 'batch-multi-company',
+      companyId: 1,
+      companyNit: '901429119',
+      triggeredByUserId: 'user-1',
+      originalFilename: 'Rp_Doc.xlsx',
+      status: RadianBatchStatus.PENDING,
+      dryRun: true,
+      dateFrom: '2026-11-18',
+      dateTo: '2026-11-18',
+    };
+
+    batchRepo.findOne.mockResolvedValue(batch);
+    configRepo.findOne.mockResolvedValue({
+      companyId: 1,
+      resultEmails: 'reporte@empresa.com',
+      amountTolerance: 1.0,
+      autoApplyEvents: true,
+      isActive: true,
+    });
+    branchRepo.find.mockResolvedValue([
+      {
+        id: 10,
+        companyId: 1,
+        name: 'Servidor Principal',
+        code: 'SRV1',
+        companyCode: '001,002',
+        serviceUrl: 'https://srv1.test',
+        authType: BranchAuthType.BEARER,
+        isActive: true,
+      },
+    ]);
+
+    const branchClient = {
+      fetchAllDocuments: jest.fn(async (_branch, params) => {
+        if (params.companyCode === '001') {
+          return [
+            {
+              prefix: 'FE',
+              number: '301',
+              supplierDocument: '1092346826',
+              issueDate: '2026-11-18',
+              taxAmount: 19000,
+              otherTaxesAmount: 0,
+              totalAmount: 119000,
+            },
+          ];
+        }
+        if (params.companyCode === '002') {
+          return [
+            {
+              prefix: 'FE',
+              number: '302',
+              supplierDocument: '1092346826',
+              issueDate: '2026-11-18',
+              taxAmount: 19000,
+              otherTaxesAmount: 0,
+              totalAmount: 119000,
+            },
+          ];
+        }
+        return [];
+      }),
+    } as any;
+
+    const receivedDocumentService = {
+      findByCufe: jest.fn().mockResolvedValue(null),
+      applyThreeEventsForCufe: jest.fn(),
+    } as any;
+
+    const mailerService = {
+      sendBatchReportEmail: jest.fn(),
+    } as any;
+
+    const companyRadianConfigService = {
+      companyService: {
+        getCompanyByNit: jest.fn().mockResolvedValue({
+          id: 1,
+          identificationNumber: '901429119',
+        }),
+      },
+    } as any;
+
+    const orchestrator = new RadianAutomationOrchestratorService(
+      configRepo as any,
+      branchRepo as any,
+      batchRepo as any,
+      branchDocRepo as any,
+      reviewItemRepo as any,
+      { add: jest.fn() } as any,
+      companyRadianConfigService,
+      {} as any,
+      branchClient,
+      new RadianCrossCheckService(),
+      receivedDocumentService,
+      mailerService,
+    );
+
+    const rows: ParsedDianExcelRow[] = [
+      makeRow({ excelRowNumber: 2, folio: '301', cufe: 'cufe-301', isCredit: true }),
+      makeRow({ excelRowNumber: 3, folio: '302', cufe: 'cufe-302', isCredit: true }),
+    ];
+
+    const userSnapshot: RadianUserSnapshot = {
+      id: 'user-1',
+      name: 'Admin',
+      email: 'admin@test.com',
+      document_person_responsible: '123456',
+      first_name_person_responsible: 'Juan',
+      last_name_person_responsible: 'Perez',
+      organization_department_person_responsible: 'Contabilidad',
+      job_title_person_responsible: 'Contador',
+    };
+
+    const result = await orchestrator.processBatch('batch-multi-company', rows, userSnapshot);
+
+    expect(branchClient.fetchAllDocuments).toHaveBeenCalledTimes(2);
+    expect(branchClient.fetchAllDocuments).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ id: 10 }),
+      expect.objectContaining({ companyCode: '001' }),
+    );
+    expect(branchClient.fetchAllDocuments).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ id: 10 }),
+      expect.objectContaining({ companyCode: '002' }),
+    );
+    expect(result.totalBranchDocuments).toBe(2);
+    expect(result.totalMatchedOk).toBe(2);
+    expect(result.branchSyncSummary).toEqual([
+      expect.objectContaining({
+        branchId: 10,
+        branchName: 'Servidor Principal (001)',
+        companyCode: '001',
+        success: true,
+        documentsCount: 1,
+      }),
+      expect.objectContaining({
+        branchId: 10,
+        branchName: 'Servidor Principal (002)',
+        companyCode: '002',
+        success: true,
+        documentsCount: 1,
+      }),
+    ]);
+  });
 });

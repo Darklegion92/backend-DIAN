@@ -58,7 +58,7 @@ export class InitService implements OnModuleInit {
             \`company_id\` bigint(20) unsigned NOT NULL,
             \`name\` varchar(150) NOT NULL,
             \`code\` varchar(50) NULL,
-            \`company_code\` varchar(50) NULL,
+            \`company_code\` varchar(500) NULL,
             \`connection_mode\` enum('HTTP', 'TUNNEL') NOT NULL DEFAULT 'HTTP',
             \`tunnel_token_hash\` varchar(64) NULL,
             \`tunnel_connected_at\` datetime NULL,
@@ -219,7 +219,7 @@ export class InitService implements OnModuleInit {
       {
         table: 'company_branches',
         column: 'company_code',
-        definition: 'VARCHAR(50) NULL AFTER `code`',
+        definition: 'VARCHAR(500) NULL AFTER `code`',
       },
       {
         table: 'company_branches',
@@ -278,6 +278,34 @@ export class InitService implements OnModuleInit {
           error instanceof Error ? error.message : String(error),
         );
       }
+    }
+
+    // Ampliar company_branches.company_code a VARCHAR(500) si ya existía con menor longitud
+    try {
+      const lengthRows = await this.dataSource.query(
+        `
+          SELECT CHARACTER_MAXIMUM_LENGTH AS maxLength
+          FROM information_schema.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE()
+            AND TABLE_NAME = 'company_branches'
+            AND COLUMN_NAME = 'company_code'
+        `,
+      );
+      const maxLength = Number(lengthRows?.[0]?.maxLength ?? 0);
+      if (maxLength > 0 && maxLength < 500) {
+        this.logger.warn(
+          `Ampliando columna company_branches.company_code de VARCHAR(${maxLength}) a VARCHAR(500)...`,
+        );
+        await this.dataSource.query(
+          'ALTER TABLE `company_branches` MODIFY COLUMN `company_code` VARCHAR(500) NULL',
+        );
+        this.logger.warn('✅ Columna company_branches.company_code ampliada a VARCHAR(500)');
+      }
+    } catch (error: any) {
+      this.logger.error(
+        '❌ Error ampliando longitud de company_branches.company_code:',
+        error instanceof Error ? error.message : String(error),
+      );
     }
   }
 

@@ -33,6 +33,7 @@ import {
 import { BranchDocumentClientService } from '../../infrastructure/services/branch-document-client.service';
 import { ExcelRadianParserService } from '../../infrastructure/services/excel-radian-parser.service';
 import { RadianReportMailerService } from '../../infrastructure/services/radian-report-mailer.service';
+import { parseCompanyCodes } from '../../domain/utils/company-code.util';
 import { CompanyRadianConfigService } from './company-radian-config.service';
 import { RadianCrossCheckService } from './radian-cross-check.service';
 
@@ -315,118 +316,140 @@ export class RadianAutomationOrchestratorService {
         order: { id: 'ASC' },
       });
 
+      const totalCompanyTargets = branches.reduce((acc, b) => {
+        const codes = parseCompanyCodes(b.companyCode);
+        return acc + Math.max(1, codes.length);
+      }, 0);
+
       this.logBatchStep(
         batch.id,
-        `[PHASE 1: FETCHING_BRANCHES] Iniciando consulta de ${branches.length} sucursal(es) activa(s) para NIT=${batch.companyNit} rango=${batch.dateFrom}..${batch.dateTo}`,
+        `[PHASE 1: FETCHING_BRANCHES] Iniciando consulta de ${branches.length} sucursal(es) activa(s) (${totalCompanyTargets} empresa(s) SysPlus) para NIT=${batch.companyNit} rango=${batch.dateFrom}..${batch.dateTo}`,
       );
 
-      // Fase 1: Consultar todas las sucursales en el rango programado por el usuario
+      // Fase 1: Consultar todas las sucursales y todas las empresas SysPlus configuradas en cada sucursal
       const phase1StartMs = Date.now();
       const branchSyncResults: BranchSyncResult[] = [];
       const documentsToInsert: Partial<BranchDocument>[] = [];
 
       const fetchPromises = branches.map(async (branch) => {
-        const started = Date.now();
         const endpointLabel =
           branch.connectionMode === BranchConnectionMode.TUNNEL
             ? 'TUNNEL'
             : branch.serviceUrl;
-        this.logBatchStep(
-          batch.id,
-          `Consultando sucursal "${branch.name}" (${endpointLabel})...`,
-        );
-        try {
-          const items = await this.branchClient.fetchAllDocuments(branch, {
-            companyNit: batch.companyNit,
-            ...(branch.companyCode?.trim()
-              ? { companyCode: branch.companyCode.trim() }
-              : {}),
-            dateFrom: batch.dateFrom,
-            dateTo: batch.dateTo,
-          });
+        const companyCodes = parseCompanyCodes(branch.companyCode);
+        const targets: Array<string | null> =
+          companyCodes.length > 0 ? companyCodes : [null];
 
-          for (const item of items) {
-            const prefix = (item.prefix || '').trim() || null;
-            const docNumber = (item.number || item.fullNumber || '').trim();
-            const fullNumber = (item.fullNumber || `${prefix || ''}${docNumber}`).trim();
-            const normalizedNumber = this.crossCheckService.normalizeFullNumber(
-              prefix,
-              docNumber || fullNumber,
-            );
-            const otherTaxesAmount = BranchDocumentClientService.computeOtherTaxesAmount(
-              item.otherTaxesAmount,
-              item.taxesBreakdown,
+        let anyTargetSucceeded = false;
+
+        for (const targetCode of targets) {
+          const started = Date.now();
+          const displayBranchName =
+            targetCode && targets.length > 1
+              ? `${branch.name} (${targetCode})`
+              : branch.name;
+
+          this.logBatchStep(
+            batch.id,
+            `Consultando sucursal "${displayBranchName}" (${endpointLabel}, companyCode=${targetCode || '-'})...`,
+          );
+
+          try {
+            const items = await this.branchClient.fetchAllDocuments(branch, {
+              companyNit: batch.companyNit,
+              ...(targetCode ? { companyCode: targetCode } : {}),
+              dateFrom: batch.dateFrom,
+              dateTo: batch.dateTo,
+            });
+
+            for (const item of items) {
+              const prefix = (item.prefix || '').trim() || null;
+              const docNumber = (item.number || item.fullNumber || '').trim();
+              const fullNumber = (item.fullNumber || `${prefix || ''}${docNumber}`).trim();
+              const normalizedNumber = this.crossCheckService.normalizeFullNumber(
+                prefix,
+                docNumber || fullNumber,
+              );
+              const otherTaxesAmount = BranchDocumentClientService.computeOtherTaxesAmount(
+                item.otherTaxesAmount,
+                item.taxesBreakdown,
+              );
+
+              documentsToInsert.push({
+                batchId: batch.id,
+                companyId: batch.companyId,
+                branchId: Number(branch.id),
+                branchName: displayBranchName,
+                externalId: item.externalId || null,
+                prefix,
+                documentNumber: docNumber || fullNumber,
+                fullNumber,
+                normalizedNumber,
+                supplierDocument: this.crossCheckService.normalizeNit(item.supplierDocument),
+                supplierName: item.supplierName || null,
+                issueDate: BranchDocumentClientService.normalizeIssueDate(item.issueDate),
+                subtotalAmount:
+                  item.subtotal !== undefined && item.subtotal !== null
+                    ? Number(item.subtotal)
+                    : null,
+                taxAmount: Number(item.taxAmount || 0),
+                otherTaxesAmount,
+                taxesBreakdown: item.taxesBreakdown || null,
+                retentionsBreakdown: item.retentionsBreakdown || null,
+                totalAmount: Number(item.totalAmount || 0),
+                paymentForm: item.paymentForm || null,
+                cufe: item.cufe || null,
+                rawPayload: item,
+              });
+            }
+
+            anyTargetSucceeded = true;
+            const branchDurationMs = Date.now() - started;
+            this.logBatchStep(
+              batch.id,
+              `Sucursal "${displayBranchName}" OK: ${items.length} documentos en ${branchDurationMs}ms`,
             );
 
-            documentsToInsert.push({
-              batchId: batch.id,
-              companyId: batch.companyId,
+            branchSyncResults.push({
               branchId: Number(branch.id),
-              branchName: branch.name,
-              externalId: item.externalId || null,
-              prefix,
-              documentNumber: docNumber || fullNumber,
-              fullNumber,
-              normalizedNumber,
-              supplierDocument: this.crossCheckService.normalizeNit(item.supplierDocument),
-              supplierName: item.supplierName || null,
-              issueDate: BranchDocumentClientService.normalizeIssueDate(item.issueDate),
-              subtotalAmount:
-                item.subtotal !== undefined && item.subtotal !== null
-                  ? Number(item.subtotal)
-                  : null,
-              taxAmount: Number(item.taxAmount || 0),
-              otherTaxesAmount,
-              taxesBreakdown: item.taxesBreakdown || null,
-              retentionsBreakdown: item.retentionsBreakdown || null,
-              totalAmount: Number(item.totalAmount || 0),
-              paymentForm: item.paymentForm || null,
-              cufe: item.cufe || null,
-              rawPayload: item,
+              branchName: displayBranchName,
+              branchCode: branch.code,
+              companyCode: targetCode,
+              success: true,
+              documentsCount: items.length,
+              durationMs: branchDurationMs,
+            });
+          } catch (err: any) {
+            const branchDurationMs = Date.now() - started;
+            const errorMessage =
+              err?.response?.data?.detail ||
+              err?.response?.data?.message ||
+              err?.message ||
+              'Error consultando sucursal';
+            this.logBatchStep(
+              batch.id,
+              `Error consultando sucursal ${displayBranchName} (${branchDurationMs}ms): ${errorMessage}`,
+              'error',
+            );
+            branchSyncResults.push({
+              branchId: Number(branch.id),
+              branchName: displayBranchName,
+              branchCode: branch.code,
+              companyCode: targetCode,
+              success: false,
+              documentsCount: 0,
+              errorMessage:
+                typeof errorMessage === 'string'
+                  ? errorMessage
+                  : JSON.stringify(errorMessage),
+              durationMs: branchDurationMs,
             });
           }
+        }
 
+        if (anyTargetSucceeded) {
           branch.lastSyncAt = new Date();
           await this.branchRepository.save(branch);
-
-          const branchDurationMs = Date.now() - started;
-          this.logBatchStep(
-            batch.id,
-            `Sucursal "${branch.name}" OK: ${items.length} documentos en ${branchDurationMs}ms`,
-          );
-
-          branchSyncResults.push({
-            branchId: Number(branch.id),
-            branchName: branch.name,
-            branchCode: branch.code,
-            success: true,
-            documentsCount: items.length,
-            durationMs: branchDurationMs,
-          });
-        } catch (err: any) {
-          const branchDurationMs = Date.now() - started;
-          const errorMessage =
-            err?.response?.data?.detail ||
-            err?.response?.data?.message ||
-            err?.message ||
-            'Error consultando sucursal';
-          this.logBatchStep(
-            batch.id,
-            `Error consultando sucursal ${branch.name} (${branchDurationMs}ms): ${errorMessage}`,
-            'error',
-          );
-          branchSyncResults.push({
-            branchId: Number(branch.id),
-            branchName: branch.name,
-            branchCode: branch.code,
-            success: false,
-            documentsCount: 0,
-            errorMessage:
-              typeof errorMessage === 'string'
-                ? errorMessage
-                : JSON.stringify(errorMessage),
-            durationMs: branchDurationMs,
-          });
         }
       });
 

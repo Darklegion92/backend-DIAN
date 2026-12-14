@@ -121,6 +121,7 @@ export interface BranchSyncResult {
   branchId: number;
   branchName: string;
   branchCode: string | null;
+  companyCode?: string | null;
   success: boolean;
   documentsCount: number;
   errorMessage?: string;

@@ -34,7 +34,7 @@ describe('InitService', () => {
     );
 
     expect(createBranchesCall).toBeDefined();
-    expect(createBranchesCall![0]).toContain('`company_code` varchar(50) NULL');
+    expect(createBranchesCall![0]).toContain('`company_code` varchar(500) NULL');
     expect(createBranchesCall![0]).toContain("`connection_mode` enum('HTTP', 'TUNNEL')");
     expect(createBranchesCall![0]).toContain('`tunnel_token_hash` varchar(64) NULL');
     expect(createBranchesCall![0]).toContain('`tunnel_connected_at` datetime NULL');
@@ -65,7 +65,7 @@ describe('InitService', () => {
       ([sql]) =>
         typeof sql === 'string' &&
         sql.includes(
-          'ALTER TABLE `company_branches` ADD COLUMN `company_code` VARCHAR(50) NULL AFTER `code`',
+          'ALTER TABLE `company_branches` ADD COLUMN `company_code` VARCHAR(500) NULL AFTER `code`',
         ),
     );
 
@@ -144,5 +144,29 @@ describe('InitService', () => {
 
     await expect(service.onModuleInit()).resolves.toBeUndefined();
     expect(loggerErrorSpy).not.toHaveBeenCalled();
+  });
+
+  it('widens company_branches.company_code from VARCHAR(50) to VARCHAR(500) when needed', async () => {
+    dataSourceMock.query.mockImplementation(async (sql: string) => {
+      if (
+        typeof sql === 'string' &&
+        sql.includes('SELECT CHARACTER_MAXIMUM_LENGTH AS maxLength')
+      ) {
+        return [{ maxLength: 50 }];
+      }
+      if (typeof sql === 'string' && sql.includes('FROM information_schema.COLUMNS')) {
+        return [{ count: 1 }];
+      }
+      return [];
+    });
+
+    await service.onModuleInit();
+
+    const modifyCall = dataSourceMock.query.mock.calls.find(
+      ([sql]) =>
+        typeof sql === 'string' &&
+        sql.includes('ALTER TABLE `company_branches` MODIFY COLUMN `company_code` VARCHAR(500) NULL'),
+    );
+    expect(modifyCall).toBeDefined();
   });
 });

@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  IsArray,
   IsBoolean,
   IsEnum,
   IsInt,
@@ -119,15 +120,30 @@ export class CreateCompanyBranchDto {
 
   @ApiPropertyOptional({
     description:
-      'Código de empresa en SysPlus (ej. 001, 002) enviado a esta sucursal para resolver la base Firebird',
-    example: '001',
+      'Códigos de empresa en SysPlus (ej. "001,002") enviados a esta sucursal para resolver las bases Firebird',
+    example: '001,002',
   })
   @IsOptional()
   @IsString()
-  @Matches(/^[A-Za-z0-9_-]{0,50}$/, {
-    message: 'El código de empresa solo puede contener letras, números, guiones o guion bajo',
+  @Matches(/^[A-Za-z0-9_,\s;-]{0,500}$/, {
+    message:
+      'Los códigos de empresa solo pueden contener letras, números, guiones, guion bajo o comas',
   })
   companyCode?: string;
+
+  @ApiPropertyOptional({
+    description: 'Lista de códigos de empresa en SysPlus (ej. ["001", "002"])',
+    type: [String],
+    example: ['001', '002'],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @Matches(/^[A-Za-z0-9_-]{1,50}$/, {
+    each: true,
+    message: 'Cada código de empresa solo puede contener letras, números, guiones o guion bajo',
+  })
+  companyCodes?: string[];
 
   @ApiPropertyOptional({ example: 'https://sucursal1.empresa.com/api/radian' })
   @ValidateIf((o) => (o.connectionMode ?? BranchConnectionMode.HTTP) === BranchConnectionMode.HTTP)
@@ -178,15 +194,30 @@ export class UpdateCompanyBranchDto {
 
   @ApiPropertyOptional({
     description:
-      'Código de empresa en SysPlus (ej. 001, 002) enviado a esta sucursal para resolver la base Firebird',
-    example: '001',
+      'Códigos de empresa en SysPlus (ej. "001,002") enviados a esta sucursal para resolver las bases Firebird',
+    example: '001,002',
   })
   @IsOptional()
   @IsString()
-  @Matches(/^[A-Za-z0-9_-]{0,50}$/, {
-    message: 'El código de empresa solo puede contener letras, números, guiones o guion bajo',
+  @Matches(/^[A-Za-z0-9_,\s;-]{0,500}$/, {
+    message:
+      'Los códigos de empresa solo pueden contener letras, números, guiones, guion bajo o comas',
   })
   companyCode?: string;
+
+  @ApiPropertyOptional({
+    description: 'Lista de códigos de empresa en SysPlus (ej. ["001", "002"])',
+    type: [String],
+    example: ['001', '002'],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @Matches(/^[A-Za-z0-9_-]{1,50}$/, {
+    each: true,
+    message: 'Cada código de empresa solo puede contener letras, números, guiones o guion bajo',
+  })
+  companyCodes?: string[];
 
   @ApiPropertyOptional({ example: 'https://sucursal1.empresa.com/api/radian' })
   @IsOptional()
