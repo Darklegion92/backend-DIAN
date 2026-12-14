@@ -22,6 +22,7 @@ import { CredentialsCryptoService } from '../../infrastructure/services/credenti
 
 export interface UpsertRadianConfigInput {
   resultEmails: string;
+  companyCode?: string;
   amountTolerance?: number;
   autoApplyEvents?: boolean;
   isActive?: boolean;
@@ -141,12 +142,16 @@ export class CompanyRadianConfigService {
     if (!config) {
       config = this.configRepository.create({
         companyId,
+        companyCode: input.companyCode?.trim() || null,
         resultEmails: normalizedEmails.join(', '),
         amountTolerance: input.amountTolerance ?? 1.0,
         autoApplyEvents: input.autoApplyEvents ?? true,
         isActive: input.isActive ?? true,
       });
     } else {
+      if (input.companyCode !== undefined) {
+        config.companyCode = input.companyCode.trim() || null;
+      }
       config.resultEmails = normalizedEmails.join(', ');
       if (input.amountTolerance !== undefined) {
         config.amountTolerance = input.amountTolerance;
@@ -304,6 +309,10 @@ export class CompanyRadianConfigService {
       throw new NotFoundException(`Sucursal ${branchId} no encontrada`);
     }
 
-    return this.branchClient.testConnection(branch);
+    const config = await this.configRepository.findOne({ where: { companyId } });
+    return this.branchClient.testConnection(
+      branch,
+      config?.companyCode?.trim() || undefined,
+    );
   }
 }

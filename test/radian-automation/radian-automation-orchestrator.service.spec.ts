@@ -81,6 +81,7 @@ describe('RadianAutomationOrchestratorService', () => {
     batchRepo.findOne.mockResolvedValue(batch);
     configRepo.findOne.mockResolvedValue({
       companyId: 1,
+      companyCode: '002',
       resultEmails: 'reporte@empresa.com',
       amountTolerance: 1.0,
       autoApplyEvents: true,
@@ -221,10 +222,15 @@ describe('RadianAutomationOrchestratorService', () => {
 
     const result = await orchestrator.processBatch('batch-123', rows, userSnapshot);
 
-    // Verificar que las sucursales recibieron el rango exacto
+    // Verificar que las sucursales recibieron el rango exacto y el companyCode configurado
     expect(branchClient.fetchAllDocuments).toHaveBeenCalledWith(
       expect.objectContaining({ id: 1 }),
-      { companyNit: '901429119', dateFrom: '2026-11-18', dateTo: '2026-11-18' },
+      {
+        companyNit: '901429119',
+        companyCode: '002',
+        dateFrom: '2026-11-18',
+        dateTo: '2026-11-18',
+      },
     );
 
     // Solo 1 factura de crédito aprobada disparó applyThreeEventsForCufe
@@ -266,6 +272,7 @@ describe('RadianAutomationOrchestratorService', () => {
     batchRepo.findOne.mockResolvedValue(batch);
     configRepo.findOne.mockResolvedValue({
       companyId: 1,
+      companyCode: '002',
       resultEmails: 'reporte@empresa.com',
       amountTolerance: 1.0,
       autoApplyEvents: true,

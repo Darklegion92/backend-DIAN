@@ -77,6 +77,7 @@ export interface BranchDocumentsResponse {
 
 export interface BranchQueryParams {
   companyNit: string;
+  companyCode?: string | null;
   dateFrom: string;
   dateTo: string;
 }

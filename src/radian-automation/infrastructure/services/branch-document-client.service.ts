@@ -90,7 +90,10 @@ export class BranchDocumentClientService {
     }
   }
 
-  async testConnection(branch: CompanyBranch): Promise<{
+  async testConnection(
+    branch: CompanyBranch,
+    companyCode?: string | null,
+  ): Promise<{
     success: boolean;
     status: string;
     message: string;
@@ -102,9 +105,11 @@ export class BranchDocumentClientService {
     try {
       const headers = await this.resolveAuthHeaders(branch);
       const baseUrl = this.trimTrailingSlash(branch.serviceUrl);
+      const trimmedCode = companyCode?.trim();
       const response = await firstValueFrom(
         this.httpService.get<BranchHealthResponse>(`${baseUrl}/health`, {
           headers: { ...headers, Accept: 'application/json' },
+          ...(trimmedCode ? { params: { companyCode: trimmedCode } } : {}),
           timeout: 15000,
         }),
       );
@@ -189,12 +194,15 @@ export class BranchDocumentClientService {
     let totalPages = 1;
     const limit = 500;
 
+    const trimmedCode = params.companyCode?.trim();
+
     do {
       const response = await firstValueFrom(
         this.httpService.get<BranchDocumentsResponse>(`${baseUrl}/documents`, {
           headers: { ...headers, Accept: 'application/json' },
           params: {
             companyNit: params.companyNit,
+            ...(trimmedCode ? { companyCode: trimmedCode } : {}),
             dateFrom: params.dateFrom,
             dateTo: params.dateTo,
             page,

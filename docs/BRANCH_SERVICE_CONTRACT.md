@@ -51,6 +51,8 @@ Utilizado por el botón **"Probar Conexión"** (`POST /api/companies/:companyId/
 ### Request
 ```http
 GET {serviceUrl}/health
+# Opcionalmente con código de empresa para validar la base Firebird correspondiente:
+GET {serviceUrl}/health?companyCode=002
 ```
 *(Con los headers de autenticación correspondientes).*
 
@@ -79,6 +81,7 @@ GET {serviceUrl}/documents?companyNit=901429119&dateFrom=2026-11-18&dateTo=2026-
 | Parámetro | Tipo | Obligatorio | Descripción |
 |---|---|---|---|
 | `companyNit` | `string` | Sí | NIT de la empresa receptora/compradora (sin DV). |
+| `companyCode` | `string` | No | Código de empresa (ej. `001`, `002`) para seleccionar dinámicamente la carpeta de la base Firebird (`C:/sysplus/datos/<companyCode>/SYSPLUS.FDB`). También se acepta el alias `empresa`. |
 | `dateFrom` | `string` | Sí | Fecha inicial del rango (`YYYY-MM-DD`). |
 | `dateTo` | `string` | Sí | Fecha final del rango (`YYYY-MM-DD`). |
 | `page` | `number` | No (default `1`) | Número de página (1-indexed). |
