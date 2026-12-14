@@ -3,8 +3,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { randomBytes } from 'crypto';
 import { Repository } from 'typeorm';
 import { User } from '@/auth/domain/entities/user.entity';
 import { Role } from '@/auth/domain/enums/role.enum';
@@ -12,12 +14,16 @@ import { CompanyService } from '@/company/application/services/company.service';
 import { CompanyWithCertificateDto } from '@/company/presentation/dtos/company-with-certificate.dto';
 import { CompanyBranch } from '../../domain/entities/company-branch.entity';
 import { CompanyRadianConfig } from '../../domain/entities/company-radian-config.entity';
-import { BranchAuthType } from '../../domain/enums/radian-automation.enums';
+import {
+  BranchAuthType,
+  BranchConnectionMode,
+} from '../../domain/enums/radian-automation.enums';
 import {
   BranchCredentialsPayload,
   MaskedBranchCredentials,
 } from '../../domain/interfaces/branch-service-contract.interface';
 import { BranchDocumentClientService } from '../../infrastructure/services/branch-document-client.service';
+import { BranchTunnelService } from '../../infrastructure/services/branch-tunnel.service';
 import { CredentialsCryptoService } from '../../infrastructure/services/credentials-crypto.service';
 
 export interface UpsertRadianConfigInput {
@@ -28,17 +34,19 @@ export interface UpsertRadianConfigInput {
 }
 
 export interface CreateBranchInput {
+  connectionMode?: BranchConnectionMode;
   name: string;
   code?: string;
   companyCode?: string;
-  serviceUrl: string;
-  authType: BranchAuthType;
+  serviceUrl?: string;
+  authType?: BranchAuthType;
   authLoginUrl?: string;
-  credentials: BranchCredentialsPayload;
+  credentials?: BranchCredentialsPayload;
   isActive?: boolean;
 }
 
 export interface UpdateBranchInput {
+  connectionMode?: BranchConnectionMode;
   name?: string;
   code?: string;
   companyCode?: string;
@@ -52,6 +60,7 @@ export interface UpdateBranchInput {
 export interface SafeBranchDto {
   id: number;
   companyId: number;
+  connectionMode: BranchConnectionMode;
   name: string;
   code: string | null;
   companyCode: string | null;
@@ -59,6 +68,12 @@ export interface SafeBranchDto {
   authType: BranchAuthType;
   authLoginUrl: string | null;
   credentialsMasked: MaskedBranchCredentials;
+  hasTunnelToken: boolean;
+  tunnelOnline: boolean;
+  tunnelConnectedAt: Date | null;
+  tunnelClientVersion: string | null;
+  tunnelToken?: string;
+  tunnelWsUrl?: string;
   isActive: boolean;
   lastSyncAt: Date | null;
   createdAt: Date;
@@ -75,6 +90,8 @@ export class CompanyRadianConfigService {
     private readonly companyService: CompanyService,
     private readonly cryptoService: CredentialsCryptoService,
     private readonly branchClient: BranchDocumentClientService,
+    @Optional()
+    private readonly tunnelService?: BranchTunnelService,
   ) {}
 
   async resolveAuthorizedCompany(
@@ -165,7 +182,10 @@ export class CompanyRadianConfigService {
     return this.configRepository.save(config);
   }
 
-  private toSafeBranchDto(branch: CompanyBranch): SafeBranchDto {
+  private toSafeBranchDto(
+    branch: CompanyBranch,
+    extras?: { tunnelToken?: string; requestHost?: string | null },
+  ): SafeBranchDto {
     let masked: MaskedBranchCredentials = {
       hasPassword: false,
       hasToken: false,
@@ -178,9 +198,13 @@ export class CompanyRadianConfigService {
       masked = { hasPassword: true, hasToken: false, hasApiKey: false };
     }
 
+    const mode = branch.connectionMode || BranchConnectionMode.HTTP;
+    const liveInfo = this.tunnelService?.getConnectionInfo(Number(branch.id));
+
     return {
       id: Number(branch.id),
       companyId: Number(branch.companyId),
+      connectionMode: mode,
       name: branch.name,
       code: branch.code,
       companyCode: branch.companyCode ?? null,
@@ -188,6 +212,14 @@ export class CompanyRadianConfigService {
       authType: branch.authType,
       authLoginUrl: branch.authLoginUrl,
       credentialsMasked: masked,
+      hasTunnelToken: Boolean(branch.tunnelTokenHash),
+      tunnelOnline: Boolean(mode === BranchConnectionMode.TUNNEL && liveInfo?.online),
+      tunnelConnectedAt: liveInfo?.connectedAt ?? branch.tunnelConnectedAt ?? null,
+      tunnelClientVersion: liveInfo?.clientVersion ?? null,
+      ...(extras?.tunnelToken ? { tunnelToken: extras.tunnelToken } : {}),
+      ...(mode === BranchConnectionMode.TUNNEL
+        ? { tunnelWsUrl: BranchTunnelService.resolveTunnelWsUrl(extras?.requestHost) }
+        : {}),
       isActive: Boolean(branch.isActive),
       lastSyncAt: branch.lastSyncAt,
       createdAt: branch.createdAt,
@@ -195,23 +227,59 @@ export class CompanyRadianConfigService {
     };
   }
 
-  async listBranches(companyId: number, currentUser: User): Promise<SafeBranchDto[]> {
+  async listBranches(
+    companyId: number,
+    currentUser: User,
+    requestHost?: string | null,
+  ): Promise<SafeBranchDto[]> {
     await this.resolveAuthorizedCompany(companyId, currentUser);
     const branches = await this.branchRepository.find({
       where: { companyId },
       order: { id: 'ASC' },
     });
-    return branches.map((b) => this.toSafeBranchDto(b));
+    return branches.map((b) => this.toSafeBranchDto(b, { requestHost }));
   }
 
   async createBranch(
     companyId: number,
     input: CreateBranchInput,
     currentUser: User,
+    requestHost?: string | null,
   ): Promise<SafeBranchDto> {
     await this.resolveAuthorizedCompany(companyId, currentUser);
 
-    if (input.authType === BranchAuthType.LOGIN_TOKEN && !input.authLoginUrl) {
+    const mode = input.connectionMode ?? BranchConnectionMode.HTTP;
+
+    if (mode === BranchConnectionMode.TUNNEL) {
+      const tunnelToken = randomBytes(32).toString('base64url');
+      const tunnelTokenHash = BranchTunnelService.hashToken(tunnelToken);
+      const encrypted = this.cryptoService.encrypt({ tunnelToken });
+
+      const branch = this.branchRepository.create({
+        companyId,
+        connectionMode: BranchConnectionMode.TUNNEL,
+        name: input.name.trim(),
+        code: input.code?.trim() || null,
+        companyCode: input.companyCode?.trim() || null,
+        tunnelTokenHash,
+        tunnelConnectedAt: null,
+        serviceUrl: input.serviceUrl?.trim() || '',
+        authType: input.authType ?? BranchAuthType.API_KEY,
+        authLoginUrl: null,
+        credentialsEncrypted: encrypted,
+        isActive: input.isActive ?? true,
+      });
+
+      const saved = await this.branchRepository.save(branch);
+      return this.toSafeBranchDto(saved, { tunnelToken, requestHost });
+    }
+
+    if (!input.serviceUrl?.trim()) {
+      throw new BadRequestException('La URL base del servicio es obligatoria en modo HTTP');
+    }
+
+    const authType = input.authType ?? BranchAuthType.API_KEY;
+    if (authType === BranchAuthType.LOGIN_TOKEN && !input.authLoginUrl) {
       throw new BadRequestException(
         'Para autenticación LOGIN_TOKEN debe indicar authLoginUrl',
       );
@@ -220,18 +288,21 @@ export class CompanyRadianConfigService {
     const encrypted = this.cryptoService.encrypt(input.credentials || {});
     const branch = this.branchRepository.create({
       companyId,
+      connectionMode: BranchConnectionMode.HTTP,
       name: input.name.trim(),
       code: input.code?.trim() || null,
       companyCode: input.companyCode?.trim() || null,
+      tunnelTokenHash: null,
+      tunnelConnectedAt: null,
       serviceUrl: input.serviceUrl.trim(),
-      authType: input.authType,
+      authType,
       authLoginUrl: input.authLoginUrl?.trim() || null,
       credentialsEncrypted: encrypted,
       isActive: input.isActive ?? true,
     });
 
     const saved = await this.branchRepository.save(branch);
-    return this.toSafeBranchDto(saved);
+    return this.toSafeBranchDto(saved, { requestHost });
   }
 
   async updateBranch(
@@ -239,6 +310,7 @@ export class CompanyRadianConfigService {
     branchId: number,
     input: UpdateBranchInput,
     currentUser: User,
+    requestHost?: string | null,
   ): Promise<SafeBranchDto> {
     await this.resolveAuthorizedCompany(companyId, currentUser);
     const branch = await this.branchRepository.findOne({
@@ -246,6 +318,11 @@ export class CompanyRadianConfigService {
     });
     if (!branch) {
       throw new NotFoundException(`Sucursal ${branchId} no encontrada`);
+    }
+
+    const previousMode = branch.connectionMode || BranchConnectionMode.HTTP;
+    if (input.connectionMode !== undefined) {
+      branch.connectionMode = input.connectionMode;
     }
 
     if (input.name !== undefined) branch.name = input.name.trim();
@@ -260,26 +337,87 @@ export class CompanyRadianConfigService {
     }
     if (input.isActive !== undefined) branch.isActive = input.isActive;
 
-    if (branch.authType === BranchAuthType.LOGIN_TOKEN && !branch.authLoginUrl) {
-      throw new BadRequestException(
-        'Para autenticación LOGIN_TOKEN debe indicar authLoginUrl',
-      );
-    }
+    let generatedTunnelToken: string | undefined;
+    const effectiveMode = branch.connectionMode || BranchConnectionMode.HTTP;
 
-    if (input.credentials) {
-      const existing = this.cryptoService.decrypt(branch.credentialsEncrypted);
-      const merged: BranchCredentialsPayload = {
-        username: input.credentials.username?.trim() || existing.username,
-        password: input.credentials.password?.trim() || existing.password,
-        token: input.credentials.token?.trim() || existing.token,
-        apiKey: input.credentials.apiKey?.trim() || existing.apiKey,
-        headerName: input.credentials.headerName?.trim() || existing.headerName,
-      };
-      branch.credentialsEncrypted = this.cryptoService.encrypt(merged);
+    if (effectiveMode === BranchConnectionMode.TUNNEL) {
+      if (!branch.tunnelTokenHash) {
+        generatedTunnelToken = randomBytes(32).toString('base64url');
+        branch.tunnelTokenHash = BranchTunnelService.hashToken(generatedTunnelToken);
+        branch.credentialsEncrypted = this.cryptoService.encrypt({
+          tunnelToken: generatedTunnelToken,
+        });
+      }
+      if (!branch.isActive) {
+        this.tunnelService?.disconnectBranch(Number(branch.id), 'Sucursal desactivada');
+      }
+    } else {
+      if (previousMode === BranchConnectionMode.TUNNEL) {
+        this.tunnelService?.disconnectBranch(Number(branch.id), 'Modo cambiado a HTTP directo');
+      }
+      if (!branch.serviceUrl?.trim()) {
+        throw new BadRequestException('La URL base del servicio es obligatoria en modo HTTP');
+      }
+      if (branch.authType === BranchAuthType.LOGIN_TOKEN && !branch.authLoginUrl) {
+        throw new BadRequestException(
+          'Para autenticación LOGIN_TOKEN debe indicar authLoginUrl',
+        );
+      }
+
+      if (input.credentials) {
+        let existing: BranchCredentialsPayload = {};
+        try {
+          existing = this.cryptoService.decrypt(branch.credentialsEncrypted);
+        } catch {
+          existing = {};
+        }
+        const merged: BranchCredentialsPayload = {
+          username: input.credentials.username?.trim() || existing.username,
+          password: input.credentials.password?.trim() || existing.password,
+          token: input.credentials.token?.trim() || existing.token,
+          apiKey: input.credentials.apiKey?.trim() || existing.apiKey,
+          headerName: input.credentials.headerName?.trim() || existing.headerName,
+        };
+        branch.credentialsEncrypted = this.cryptoService.encrypt(merged);
+      }
     }
 
     const saved = await this.branchRepository.save(branch);
-    return this.toSafeBranchDto(saved);
+    return this.toSafeBranchDto(saved, {
+      tunnelToken: generatedTunnelToken,
+      requestHost,
+    });
+  }
+
+  async rotateTunnelToken(
+    companyId: number,
+    branchId: number,
+    currentUser: User,
+    requestHost?: string | null,
+  ): Promise<{ branch: SafeBranchDto; tunnelToken: string; tunnelWsUrl: string }> {
+    await this.resolveAuthorizedCompany(companyId, currentUser);
+    const branch = await this.branchRepository.findOne({
+      where: { id: branchId, companyId },
+    });
+    if (!branch) {
+      throw new NotFoundException(`Sucursal ${branchId} no encontrada`);
+    }
+
+    const tunnelToken = randomBytes(32).toString('base64url');
+    branch.connectionMode = BranchConnectionMode.TUNNEL;
+    branch.tunnelTokenHash = BranchTunnelService.hashToken(tunnelToken);
+    branch.tunnelConnectedAt = null;
+    branch.credentialsEncrypted = this.cryptoService.encrypt({ tunnelToken });
+
+    const saved = await this.branchRepository.save(branch);
+    this.tunnelService?.disconnectBranch(Number(saved.id), 'Token de túnel regenerado');
+
+    const tunnelWsUrl = BranchTunnelService.resolveTunnelWsUrl(requestHost);
+    return {
+      branch: this.toSafeBranchDto(saved, { tunnelToken, requestHost }),
+      tunnelToken,
+      tunnelWsUrl,
+    };
   }
 
   async deleteBranch(
@@ -295,6 +433,7 @@ export class CompanyRadianConfigService {
       throw new NotFoundException(`Sucursal ${branchId} no encontrada`);
     }
 
+    this.tunnelService?.disconnectBranch(Number(branchId), 'Sucursal eliminada');
     await this.branchRepository.delete({ id: branchId, companyId });
     return { success: true, message: 'Sucursal eliminada correctamente' };
   }

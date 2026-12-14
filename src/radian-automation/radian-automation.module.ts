@@ -13,6 +13,7 @@ import { RadianReviewItem } from './domain/entities/radian-review-item.entity';
 import { CredentialsCryptoService } from './infrastructure/services/credentials-crypto.service';
 import { ExcelRadianParserService } from './infrastructure/services/excel-radian-parser.service';
 import { BranchDocumentClientService } from './infrastructure/services/branch-document-client.service';
+import { BranchTunnelService } from './infrastructure/services/branch-tunnel.service';
 import { RadianReportMailerService } from './infrastructure/services/radian-report-mailer.service';
 import { RadianAutomationProcessor } from './infrastructure/queue/radian-automation.processor';
 import { CompanyRadianConfigService } from './application/services/company-radian-config.service';
@@ -42,6 +43,7 @@ import { RadianAutomationController } from './presentation/controllers/radian-au
   providers: [
     CredentialsCryptoService,
     ExcelRadianParserService,
+    BranchTunnelService,
     BranchDocumentClientService,
     RadianReportMailerService,
     CompanyRadianConfigService,
@@ -50,6 +52,7 @@ import { RadianAutomationController } from './presentation/controllers/radian-au
     RadianAutomationProcessor,
   ],
   exports: [
+    BranchTunnelService,
     CompanyRadianConfigService,
     RadianAutomationOrchestratorService,
   ],

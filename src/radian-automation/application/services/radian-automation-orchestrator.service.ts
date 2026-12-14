@@ -19,6 +19,7 @@ import { CompanyRadianConfig } from '../../domain/entities/company-radian-config
 import { RadianAutomationBatch } from '../../domain/entities/radian-automation-batch.entity';
 import { RadianReviewItem } from '../../domain/entities/radian-review-item.entity';
 import {
+  BranchConnectionMode,
   RadianBatchStatus,
   RadianEventApplyStatus,
   RadianReviewStatus,
@@ -326,9 +327,13 @@ export class RadianAutomationOrchestratorService {
 
       const fetchPromises = branches.map(async (branch) => {
         const started = Date.now();
+        const endpointLabel =
+          branch.connectionMode === BranchConnectionMode.TUNNEL
+            ? 'TUNNEL'
+            : branch.serviceUrl;
         this.logBatchStep(
           batch.id,
-          `Consultando sucursal "${branch.name}" (${branch.serviceUrl})...`,
+          `Consultando sucursal "${branch.name}" (${endpointLabel})...`,
         );
         try {
           const items = await this.branchClient.fetchAllDocuments(branch, {

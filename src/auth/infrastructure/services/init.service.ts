@@ -59,6 +59,9 @@ export class InitService implements OnModuleInit {
             \`name\` varchar(150) NOT NULL,
             \`code\` varchar(50) NULL,
             \`company_code\` varchar(50) NULL,
+            \`connection_mode\` enum('HTTP', 'TUNNEL') NOT NULL DEFAULT 'HTTP',
+            \`tunnel_token_hash\` varchar(64) NULL,
+            \`tunnel_connected_at\` datetime NULL,
             \`service_url\` varchar(500) NOT NULL,
             \`auth_type\` enum('LOGIN_TOKEN', 'BEARER', 'BASIC', 'API_KEY') NOT NULL DEFAULT 'LOGIN_TOKEN',
             \`auth_login_url\` varchar(500) NULL,
@@ -67,7 +70,8 @@ export class InitService implements OnModuleInit {
             \`last_sync_at\` datetime NULL,
             \`created_at\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
             \`updated_at\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            INDEX \`idx_company_branches_company_id\` (\`company_id\`)
+            INDEX \`idx_company_branches_company_id\` (\`company_id\`),
+            INDEX \`idx_company_branches_tunnel_token\` (\`tunnel_token_hash\`)
           ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
         `,
       },
@@ -216,6 +220,21 @@ export class InitService implements OnModuleInit {
         table: 'company_branches',
         column: 'company_code',
         definition: 'VARCHAR(50) NULL AFTER `code`',
+      },
+      {
+        table: 'company_branches',
+        column: 'connection_mode',
+        definition: "ENUM('HTTP', 'TUNNEL') NOT NULL DEFAULT 'HTTP' AFTER `company_code`",
+      },
+      {
+        table: 'company_branches',
+        column: 'tunnel_token_hash',
+        definition: 'VARCHAR(64) NULL AFTER `connection_mode`',
+      },
+      {
+        table: 'company_branches',
+        column: 'tunnel_connected_at',
+        definition: 'DATETIME NULL AFTER `tunnel_token_hash`',
       },
     ];
 

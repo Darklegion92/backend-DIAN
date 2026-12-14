@@ -5,6 +5,11 @@ export enum BranchAuthType {
   API_KEY = 'API_KEY',
 }
 
+export enum BranchConnectionMode {
+  HTTP = 'HTTP',
+  TUNNEL = 'TUNNEL',
+}
+
 export enum RadianBatchStatus {
   PENDING = 'PENDING',
   FETCHING_BRANCHES = 'FETCHING_BRANCHES',

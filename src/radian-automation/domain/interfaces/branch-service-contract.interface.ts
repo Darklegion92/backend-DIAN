@@ -27,6 +27,7 @@ export interface BranchCredentialsPayload {
   token?: string;
   apiKey?: string;
   headerName?: string;
+  tunnelToken?: string;
 }
 
 export interface MaskedBranchCredentials {
@@ -34,6 +35,7 @@ export interface MaskedBranchCredentials {
   hasPassword: boolean;
   hasToken: boolean;
   hasApiKey: boolean;
+  hasTunnelToken?: boolean;
   headerName?: string;
 }
 

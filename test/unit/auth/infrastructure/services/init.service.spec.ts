@@ -35,16 +35,21 @@ describe('InitService', () => {
 
     expect(createBranchesCall).toBeDefined();
     expect(createBranchesCall![0]).toContain('`company_code` varchar(50) NULL');
+    expect(createBranchesCall![0]).toContain("`connection_mode` enum('HTTP', 'TUNNEL')");
+    expect(createBranchesCall![0]).toContain('`tunnel_token_hash` varchar(64) NULL');
+    expect(createBranchesCall![0]).toContain('`tunnel_connected_at` datetime NULL');
   });
 
-  it('adds company_code column to company_branches when missing', async () => {
+  it('adds missing company_branches columns when missing', async () => {
     dataSourceMock.query.mockImplementation(async (sql: string, params?: any[]) => {
       if (
         typeof sql === 'string' &&
         sql.includes('FROM information_schema.COLUMNS') &&
         Array.isArray(params) &&
         params[0] === 'company_branches' &&
-        params[1] === 'company_code'
+        ['company_code', 'connection_mode', 'tunnel_token_hash', 'tunnel_connected_at'].includes(
+          params[1],
+        )
       ) {
         return [{ count: '0' }];
       }
@@ -65,6 +70,27 @@ describe('InitService', () => {
     );
 
     expect(alterCall).toBeDefined();
+
+    const alterModeCall = dataSourceMock.query.mock.calls.find(
+      ([sql]) =>
+        typeof sql === 'string' &&
+        sql.includes('ALTER TABLE `company_branches` ADD COLUMN `connection_mode`'),
+    );
+    expect(alterModeCall).toBeDefined();
+
+    const alterHashCall = dataSourceMock.query.mock.calls.find(
+      ([sql]) =>
+        typeof sql === 'string' &&
+        sql.includes('ALTER TABLE `company_branches` ADD COLUMN `tunnel_token_hash`'),
+    );
+    expect(alterHashCall).toBeDefined();
+
+    const alterConnectedCall = dataSourceMock.query.mock.calls.find(
+      ([sql]) =>
+        typeof sql === 'string' &&
+        sql.includes('ALTER TABLE `company_branches` ADD COLUMN `tunnel_connected_at`'),
+    );
+    expect(alterConnectedCall).toBeDefined();
   });
 
   it('skips ALTER TABLE when company_code column already exists', async () => {

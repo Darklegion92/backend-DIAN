@@ -12,9 +12,13 @@ import {
   Matches,
   Max,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { BranchAuthType } from '../../domain/enums/radian-automation.enums';
+import {
+  BranchAuthType,
+  BranchConnectionMode,
+} from '../../domain/enums/radian-automation.enums';
 
 const toNumber = ({ value }: { value: any }) =>
   value === '' || value === null || value === undefined ? undefined : Number(value);
@@ -94,6 +98,15 @@ export class BranchCredentialsDto {
 }
 
 export class CreateCompanyBranchDto {
+  @ApiPropertyOptional({
+    enum: BranchConnectionMode,
+    example: BranchConnectionMode.TUNNEL,
+    default: BranchConnectionMode.HTTP,
+  })
+  @IsOptional()
+  @IsEnum(BranchConnectionMode)
+  connectionMode?: BranchConnectionMode;
+
   @ApiProperty({ example: 'Autoservicio La Campiña Patios' })
   @IsString()
   @IsNotEmpty()
@@ -116,24 +129,28 @@ export class CreateCompanyBranchDto {
   })
   companyCode?: string;
 
-  @ApiProperty({ example: 'https://sucursal1.empresa.com/api/radian' })
+  @ApiPropertyOptional({ example: 'https://sucursal1.empresa.com/api/radian' })
+  @ValidateIf((o) => (o.connectionMode ?? BranchConnectionMode.HTTP) === BranchConnectionMode.HTTP)
   @IsUrl({ require_tld: false })
   @IsNotEmpty()
-  serviceUrl: string;
+  serviceUrl?: string;
 
-  @ApiProperty({ enum: BranchAuthType, example: BranchAuthType.LOGIN_TOKEN })
+  @ApiPropertyOptional({ enum: BranchAuthType, example: BranchAuthType.LOGIN_TOKEN })
+  @ValidateIf((o) => (o.connectionMode ?? BranchConnectionMode.HTTP) === BranchConnectionMode.HTTP)
   @IsEnum(BranchAuthType)
-  authType: BranchAuthType;
+  authType?: BranchAuthType;
 
   @ApiPropertyOptional({ example: 'https://sucursal1.empresa.com/api/auth/login' })
   @IsOptional()
+  @ValidateIf((o) => Boolean(o.authLoginUrl))
   @IsUrl({ require_tld: false })
   authLoginUrl?: string;
 
-  @ApiProperty({ type: BranchCredentialsDto })
+  @ApiPropertyOptional({ type: BranchCredentialsDto })
+  @ValidateIf((o) => (o.connectionMode ?? BranchConnectionMode.HTTP) === BranchConnectionMode.HTTP)
   @ValidateNested()
   @Type(() => BranchCredentialsDto)
-  credentials: BranchCredentialsDto;
+  credentials?: BranchCredentialsDto;
 
   @ApiPropertyOptional({ example: true, default: true })
   @IsOptional()
@@ -143,6 +160,11 @@ export class CreateCompanyBranchDto {
 }
 
 export class UpdateCompanyBranchDto {
+  @ApiPropertyOptional({ enum: BranchConnectionMode })
+  @IsOptional()
+  @IsEnum(BranchConnectionMode)
+  connectionMode?: BranchConnectionMode;
+
   @ApiPropertyOptional({ example: 'Autoservicio La Campiña Patios' })
   @IsOptional()
   @IsString()
@@ -168,6 +190,7 @@ export class UpdateCompanyBranchDto {
 
   @ApiPropertyOptional({ example: 'https://sucursal1.empresa.com/api/radian' })
   @IsOptional()
+  @ValidateIf((o) => o.serviceUrl !== undefined && o.serviceUrl !== '')
   @IsUrl({ require_tld: false })
   serviceUrl?: string;
 
@@ -178,6 +201,7 @@ export class UpdateCompanyBranchDto {
 
   @ApiPropertyOptional({ example: 'https://sucursal1.empresa.com/api/auth/login' })
   @IsOptional()
+  @ValidateIf((o) => o.authLoginUrl !== undefined && o.authLoginUrl !== '')
   @IsUrl({ require_tld: false })
   authLoginUrl?: string;
 

@@ -9,7 +9,7 @@ import {
 } from 'typeorm';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Company } from '@/company/domain/entities/company.entity';
-import { BranchAuthType } from '../enums/radian-automation.enums';
+import { BranchAuthType, BranchConnectionMode } from '../enums/radian-automation.enums';
 
 @Entity('company_branches')
 export class CompanyBranch {
@@ -40,6 +40,22 @@ export class CompanyBranch {
   })
   @Column({ name: 'company_code', type: 'varchar', length: 50, nullable: true })
   companyCode: string | null;
+
+  @ApiProperty({ enum: BranchConnectionMode, example: BranchConnectionMode.TUNNEL })
+  @Column({
+    name: 'connection_mode',
+    type: 'enum',
+    enum: BranchConnectionMode,
+    default: BranchConnectionMode.HTTP,
+  })
+  connectionMode: BranchConnectionMode;
+
+  @Column({ name: 'tunnel_token_hash', type: 'varchar', length: 64, nullable: true })
+  tunnelTokenHash: string | null;
+
+  @ApiPropertyOptional()
+  @Column({ name: 'tunnel_connected_at', type: 'datetime', nullable: true })
+  tunnelConnectedAt: Date | null;
 
   @ApiProperty({ example: 'https://sucursal1.empresa.com/api/radian' })
   @Column({ name: 'service_url', type: 'varchar', length: 500 })

@@ -7,8 +7,10 @@ import {
   ParseIntPipe,
   Post,
   Put,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import { Request } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { User } from '@/auth/domain/entities/user.entity';
 import { CurrentUser } from '@/auth/presentation/decorators/current-user.decorator';
@@ -65,21 +67,32 @@ export class CompanyRadianConfigController {
   async listBranches(
     @Param('companyId', ParseIntPipe) companyId: number,
     @CurrentUser() currentUser: User,
+    @Req() req: Request,
   ) {
-    const data = await this.configService.listBranches(companyId, currentUser);
+    const data = await this.configService.listBranches(
+      companyId,
+      currentUser,
+      req.headers?.host,
+    );
     return { success: true, data };
   }
 
   @Post('branches')
   @ApiOperation({
-    summary: 'Crear una nueva sucursal con URL y credenciales cifradas',
+    summary: 'Crear una nueva sucursal con URL y credenciales cifradas o Túnel Seguro',
   })
   async createBranch(
     @Param('companyId', ParseIntPipe) companyId: number,
     @Body() dto: CreateCompanyBranchDto,
     @CurrentUser() currentUser: User,
+    @Req() req: Request,
   ) {
-    const data = await this.configService.createBranch(companyId, dto, currentUser);
+    const data = await this.configService.createBranch(
+      companyId,
+      dto,
+      currentUser,
+      req.headers?.host,
+    );
     return {
       success: true,
       message: 'Sucursal creada correctamente',
@@ -96,16 +109,41 @@ export class CompanyRadianConfigController {
     @Param('branchId', ParseIntPipe) branchId: number,
     @Body() dto: UpdateCompanyBranchDto,
     @CurrentUser() currentUser: User,
+    @Req() req: Request,
   ) {
     const data = await this.configService.updateBranch(
       companyId,
       branchId,
       dto,
       currentUser,
+      req.headers?.host,
     );
     return {
       success: true,
       message: 'Sucursal actualizada correctamente',
+      data,
+    };
+  }
+
+  @Post('branches/:branchId/rotate-tunnel-token')
+  @ApiOperation({
+    summary: 'Generar o rotar el token del túnel WebSocket seguro para una sucursal',
+  })
+  async rotateTunnelToken(
+    @Param('companyId', ParseIntPipe) companyId: number,
+    @Param('branchId', ParseIntPipe) branchId: number,
+    @CurrentUser() currentUser: User,
+    @Req() req: Request,
+  ) {
+    const data = await this.configService.rotateTunnelToken(
+      companyId,
+      branchId,
+      currentUser,
+      req.headers?.host,
+    );
+    return {
+      success: true,
+      message: 'Token de túnel generado correctamente',
       data,
     };
   }

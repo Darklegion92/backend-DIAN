@@ -1,8 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { CompanyBranch } from '../../domain/entities/company-branch.entity';
-import { BranchAuthType } from '../../domain/enums/radian-automation.enums';
+import {
+  BranchAuthType,
+  BranchConnectionMode,
+} from '../../domain/enums/radian-automation.enums';
 import {
   BranchCredentialsPayload,
   BranchDocumentItem,
@@ -11,6 +14,7 @@ import {
   BranchQueryParams,
   TaxesBreakdown,
 } from '../../domain/interfaces/branch-service-contract.interface';
+import { BranchTunnelService } from './branch-tunnel.service';
 import { CredentialsCryptoService } from './credentials-crypto.service';
 
 @Injectable()
@@ -20,6 +24,8 @@ export class BranchDocumentClientService {
   constructor(
     private readonly httpService: HttpService,
     private readonly cryptoService: CredentialsCryptoService,
+    @Optional()
+    private readonly tunnelService?: BranchTunnelService,
   ) {}
 
   private trimTrailingSlash(url: string): string {
@@ -103,22 +109,39 @@ export class BranchDocumentClientService {
   }> {
     const start = Date.now();
     try {
-      const headers = await this.resolveAuthHeaders(branch);
-      const baseUrl = this.trimTrailingSlash(branch.serviceUrl);
       const trimmedCode = companyCode?.trim();
-      const response = await firstValueFrom(
-        this.httpService.get<BranchHealthResponse>(`${baseUrl}/health`, {
-          headers: { ...headers, Accept: 'application/json' },
-          ...(trimmedCode ? { params: { companyCode: trimmedCode } } : {}),
-          timeout: 15000,
-        }),
-      );
+      let data: BranchHealthResponse;
 
-      const data = response.data;
+      if (branch.connectionMode === BranchConnectionMode.TUNNEL) {
+        if (!this.tunnelService) {
+          throw new Error('Servicio de túnel WebSocket no disponible en el backend');
+        }
+        data = await this.tunnelService.sendRequest<BranchHealthResponse>(
+          Number(branch.id),
+          'health',
+          trimmedCode ? { companyCode: trimmedCode } : {},
+          15000,
+        );
+      } else {
+        const headers = await this.resolveAuthHeaders(branch);
+        const baseUrl = this.trimTrailingSlash(branch.serviceUrl);
+        const response = await firstValueFrom(
+          this.httpService.get<BranchHealthResponse>(`${baseUrl}/health`, {
+            headers: { ...headers, Accept: 'application/json' },
+            ...(trimmedCode ? { params: { companyCode: trimmedCode } } : {}),
+            timeout: 15000,
+          }),
+        );
+        data = response.data;
+      }
+
       return {
         success: Boolean(data?.success ?? true),
         status: data?.status || 'ok',
-        message: 'Conexión exitosa con el servicio de la sucursal',
+        message:
+          branch.connectionMode === BranchConnectionMode.TUNNEL
+            ? 'Conexión exitosa vía túnel seguro con la sucursal'
+            : 'Conexión exitosa con el servicio de la sucursal',
         branchCode: data?.branchCode,
         branchName: data?.branchName,
         latencyMs: Date.now() - start,
@@ -187,8 +210,13 @@ export class BranchDocumentClientService {
     branch: CompanyBranch,
     params: BranchQueryParams,
   ): Promise<BranchDocumentItem[]> {
-    const headers = await this.resolveAuthHeaders(branch);
-    const baseUrl = this.trimTrailingSlash(branch.serviceUrl);
+    const isTunnel = branch.connectionMode === BranchConnectionMode.TUNNEL;
+    if (isTunnel && !this.tunnelService) {
+      throw new Error('Servicio de túnel WebSocket no disponible en el backend');
+    }
+
+    const headers = isTunnel ? {} : await this.resolveAuthHeaders(branch);
+    const baseUrl = isTunnel ? '' : this.trimTrailingSlash(branch.serviceUrl);
     const allItems: BranchDocumentItem[] = [];
     let page = 1;
     let totalPages = 1;
@@ -197,10 +225,12 @@ export class BranchDocumentClientService {
     const trimmedCode = params.companyCode?.trim();
 
     do {
-      const response = await firstValueFrom(
-        this.httpService.get<BranchDocumentsResponse>(`${baseUrl}/documents`, {
-          headers: { ...headers, Accept: 'application/json' },
-          params: {
+      let body: BranchDocumentsResponse;
+      if (isTunnel) {
+        body = await this.tunnelService!.sendRequest<BranchDocumentsResponse>(
+          Number(branch.id),
+          'documents',
+          {
             companyNit: params.companyNit,
             ...(trimmedCode ? { companyCode: trimmedCode } : {}),
             dateFrom: params.dateFrom,
@@ -208,11 +238,26 @@ export class BranchDocumentClientService {
             page,
             limit,
           },
-          timeout: 60000,
-        }),
-      );
+          60000,
+        );
+      } else {
+        const response = await firstValueFrom(
+          this.httpService.get<BranchDocumentsResponse>(`${baseUrl}/documents`, {
+            headers: { ...headers, Accept: 'application/json' },
+            params: {
+              companyNit: params.companyNit,
+              ...(trimmedCode ? { companyCode: trimmedCode } : {}),
+              dateFrom: params.dateFrom,
+              dateTo: params.dateTo,
+              page,
+              limit,
+            },
+            timeout: 60000,
+          }),
+        );
+        body = response.data;
+      }
 
-      const body = response.data;
       if (!body || body.success === false) {
         throw new Error(
           `Respuesta inválida de sucursal ${branch.name} en página ${page}`,
