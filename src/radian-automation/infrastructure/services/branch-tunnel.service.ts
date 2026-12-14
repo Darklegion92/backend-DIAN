@@ -30,6 +30,7 @@ interface ActiveTunnelSession {
   ws: WebSocket;
   connectedAt: Date;
   clientVersion: string | null;
+  clientInstanceId: string | null;
   remoteAddress: string | null;
   missedPongs: number;
   pending: Map<string, PendingRpcRequest>;
@@ -382,19 +383,15 @@ export class BranchTunnelService implements OnApplicationBootstrap, OnApplicatio
     ws: WebSocket,
     req: http.IncomingMessage,
   ): void {
-    const branchId = Number(branch.id);
-    const previous = this.sessions.get(branchId);
-    if (previous) {
-      this.logger.warn(
-        `Sucursal "${branch.name}" (id=${branchId}) reconectó; cerrando sesión anterior`,
-      );
-      this.disconnectBranch(branchId, 'Reemplazada por una nueva conexión', 4002);
-    }
-
     const clientVersionHeader = req.headers['x-client-version'];
     const clientVersion =
       typeof clientVersionHeader === 'string' && clientVersionHeader.trim()
         ? clientVersionHeader.trim()
+        : null;
+    const clientInstanceHeader = req.headers['x-client-instance'];
+    const clientInstanceId =
+      typeof clientInstanceHeader === 'string' && clientInstanceHeader.trim()
+        ? clientInstanceHeader.trim().slice(0, 64)
         : null;
     const forwardedFor = req.headers['x-forwarded-for'];
     const remoteAddress =
@@ -402,12 +399,27 @@ export class BranchTunnelService implements OnApplicationBootstrap, OnApplicatio
       req.socket?.remoteAddress ||
       null;
 
+    const branchId = Number(branch.id);
+    const previous = this.sessions.get(branchId);
+    if (previous) {
+      const prevActive =
+        previous.ws.readyState === WebSocket.OPEN ||
+        previous.ws.readyState === WebSocket.CONNECTING;
+      if (prevActive) {
+        this.logger.warn(
+          `Sucursal "${branch.name}" (id=${branchId}) reconectó desde ip=${remoteAddress || '-'} inst=${clientInstanceId || '-'}; cerrando sesión anterior ip=${previous.remoteAddress || '-'} inst=${previous.clientInstanceId || '-'}`,
+        );
+      }
+      this.disconnectBranch(branchId, 'Reemplazada por una nueva conexión', 4002);
+    }
+
     const session: ActiveTunnelSession = {
       branchId,
       branchName: branch.name,
       ws,
       connectedAt: new Date(),
       clientVersion,
+      clientInstanceId,
       remoteAddress,
       missedPongs: 0,
       pending: new Map(),
@@ -424,7 +436,7 @@ export class BranchTunnelService implements OnApplicationBootstrap, OnApplicatio
       });
 
     this.logger.log(
-      `Túnel conectado: sucursal "${branch.name}" (id=${branchId}, ip=${remoteAddress || '-'}, version=${clientVersion || '-'})`,
+      `Túnel conectado: sucursal "${branch.name}" (id=${branchId}, ip=${remoteAddress || '-'}, inst=${clientInstanceId || '-'}, version=${clientVersion || '-'})`,
     );
 
     ws.on('pong', () => {
