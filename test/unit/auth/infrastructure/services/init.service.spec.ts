@@ -22,28 +22,28 @@ describe('InitService', () => {
     jest.restoreAllMocks();
   });
 
-  it('includes company_code column in CREATE TABLE IF NOT EXISTS company_radian_configs', async () => {
+  it('includes company_code column in CREATE TABLE IF NOT EXISTS company_branches', async () => {
     dataSourceMock.query.mockResolvedValue([{ count: 1 }]);
 
     await service.onModuleInit();
 
-    const createConfigCall = dataSourceMock.query.mock.calls.find(
+    const createBranchesCall = dataSourceMock.query.mock.calls.find(
       ([sql]) =>
         typeof sql === 'string' &&
-        sql.includes('CREATE TABLE IF NOT EXISTS `company_radian_configs`'),
+        sql.includes('CREATE TABLE IF NOT EXISTS `company_branches`'),
     );
 
-    expect(createConfigCall).toBeDefined();
-    expect(createConfigCall![0]).toContain('`company_code` varchar(50) NULL');
+    expect(createBranchesCall).toBeDefined();
+    expect(createBranchesCall![0]).toContain('`company_code` varchar(50) NULL');
   });
 
-  it('adds company_code column to company_radian_configs when missing', async () => {
+  it('adds company_code column to company_branches when missing', async () => {
     dataSourceMock.query.mockImplementation(async (sql: string, params?: any[]) => {
       if (
         typeof sql === 'string' &&
         sql.includes('FROM information_schema.COLUMNS') &&
         Array.isArray(params) &&
-        params[0] === 'company_radian_configs' &&
+        params[0] === 'company_branches' &&
         params[1] === 'company_code'
       ) {
         return [{ count: '0' }];
@@ -60,7 +60,7 @@ describe('InitService', () => {
       ([sql]) =>
         typeof sql === 'string' &&
         sql.includes(
-          'ALTER TABLE `company_radian_configs` ADD COLUMN `company_code` VARCHAR(50) NULL AFTER `company_id`',
+          'ALTER TABLE `company_branches` ADD COLUMN `company_code` VARCHAR(50) NULL AFTER `code`',
         ),
     );
 
@@ -80,7 +80,7 @@ describe('InitService', () => {
     const alterCall = dataSourceMock.query.mock.calls.find(
       ([sql]) =>
         typeof sql === 'string' &&
-        sql.includes('ALTER TABLE `company_radian_configs` ADD COLUMN `company_code`'),
+        sql.includes('ALTER TABLE `company_branches` ADD COLUMN `company_code`'),
     );
 
     expect(alterCall).toBeUndefined();
@@ -96,14 +96,14 @@ describe('InitService', () => {
         typeof sql === 'string' &&
         sql.includes('FROM information_schema.COLUMNS') &&
         Array.isArray(params) &&
-        params[0] === 'company_radian_configs' &&
+        params[0] === 'company_branches' &&
         params[1] === 'company_code'
       ) {
         return [{ count: 0 }];
       }
       if (
         typeof sql === 'string' &&
-        sql.includes('ALTER TABLE `company_radian_configs` ADD COLUMN `company_code`')
+        sql.includes('ALTER TABLE `company_branches` ADD COLUMN `company_code`')
       ) {
         const dupError: any = new Error("Duplicate column name 'company_code'");
         dupError.errno = 1060;

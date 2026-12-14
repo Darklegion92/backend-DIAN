@@ -333,8 +333,8 @@ export class RadianAutomationOrchestratorService {
         try {
           const items = await this.branchClient.fetchAllDocuments(branch, {
             companyNit: batch.companyNit,
-            ...(config?.companyCode?.trim()
-              ? { companyCode: config.companyCode.trim() }
+            ...(branch.companyCode?.trim()
+              ? { companyCode: branch.companyCode.trim() }
               : {}),
             dateFrom: batch.dateFrom,
             dateTo: batch.dateTo,

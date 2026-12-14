@@ -34,17 +34,6 @@ export class UpsertCompanyRadianConfigDto {
   resultEmails: string;
 
   @ApiPropertyOptional({
-    description: 'Código de empresa en SysPlus (ej. 001, 002) enviado a las sucursales para resolver la base Firebird',
-    example: '001',
-  })
-  @IsOptional()
-  @IsString()
-  @Matches(/^[A-Za-z0-9_-]{0,50}$/, {
-    message: 'El código de empresa solo puede contener letras, números, guiones o guion bajo',
-  })
-  companyCode?: string;
-
-  @ApiPropertyOptional({
     description: 'Tolerancia en pesos para diferencias por redondeo en Total, IVA y Otros Impuestos',
     example: 1.0,
     default: 1.0,
@@ -115,6 +104,18 @@ export class CreateCompanyBranchDto {
   @IsString()
   code?: string;
 
+  @ApiPropertyOptional({
+    description:
+      'Código de empresa en SysPlus (ej. 001, 002) enviado a esta sucursal para resolver la base Firebird',
+    example: '001',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{0,50}$/, {
+    message: 'El código de empresa solo puede contener letras, números, guiones o guion bajo',
+  })
+  companyCode?: string;
+
   @ApiProperty({ example: 'https://sucursal1.empresa.com/api/radian' })
   @IsUrl({ require_tld: false })
   @IsNotEmpty()
@@ -152,6 +153,18 @@ export class UpdateCompanyBranchDto {
   @IsOptional()
   @IsString()
   code?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Código de empresa en SysPlus (ej. 001, 002) enviado a esta sucursal para resolver la base Firebird',
+    example: '001',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{0,50}$/, {
+    message: 'El código de empresa solo puede contener letras, números, guiones o guion bajo',
+  })
+  companyCode?: string;
 
   @ApiPropertyOptional({ example: 'https://sucursal1.empresa.com/api/radian' })
   @IsOptional()

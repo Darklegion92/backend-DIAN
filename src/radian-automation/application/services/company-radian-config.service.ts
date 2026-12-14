@@ -22,7 +22,6 @@ import { CredentialsCryptoService } from '../../infrastructure/services/credenti
 
 export interface UpsertRadianConfigInput {
   resultEmails: string;
-  companyCode?: string;
   amountTolerance?: number;
   autoApplyEvents?: boolean;
   isActive?: boolean;
@@ -31,6 +30,7 @@ export interface UpsertRadianConfigInput {
 export interface CreateBranchInput {
   name: string;
   code?: string;
+  companyCode?: string;
   serviceUrl: string;
   authType: BranchAuthType;
   authLoginUrl?: string;
@@ -41,6 +41,7 @@ export interface CreateBranchInput {
 export interface UpdateBranchInput {
   name?: string;
   code?: string;
+  companyCode?: string;
   serviceUrl?: string;
   authType?: BranchAuthType;
   authLoginUrl?: string;
@@ -53,6 +54,7 @@ export interface SafeBranchDto {
   companyId: number;
   name: string;
   code: string | null;
+  companyCode: string | null;
   serviceUrl: string;
   authType: BranchAuthType;
   authLoginUrl: string | null;
@@ -142,16 +144,12 @@ export class CompanyRadianConfigService {
     if (!config) {
       config = this.configRepository.create({
         companyId,
-        companyCode: input.companyCode?.trim() || null,
         resultEmails: normalizedEmails.join(', '),
         amountTolerance: input.amountTolerance ?? 1.0,
         autoApplyEvents: input.autoApplyEvents ?? true,
         isActive: input.isActive ?? true,
       });
     } else {
-      if (input.companyCode !== undefined) {
-        config.companyCode = input.companyCode.trim() || null;
-      }
       config.resultEmails = normalizedEmails.join(', ');
       if (input.amountTolerance !== undefined) {
         config.amountTolerance = input.amountTolerance;
@@ -185,6 +183,7 @@ export class CompanyRadianConfigService {
       companyId: Number(branch.companyId),
       name: branch.name,
       code: branch.code,
+      companyCode: branch.companyCode ?? null,
       serviceUrl: branch.serviceUrl,
       authType: branch.authType,
       authLoginUrl: branch.authLoginUrl,
@@ -223,6 +222,7 @@ export class CompanyRadianConfigService {
       companyId,
       name: input.name.trim(),
       code: input.code?.trim() || null,
+      companyCode: input.companyCode?.trim() || null,
       serviceUrl: input.serviceUrl.trim(),
       authType: input.authType,
       authLoginUrl: input.authLoginUrl?.trim() || null,
@@ -250,6 +250,9 @@ export class CompanyRadianConfigService {
 
     if (input.name !== undefined) branch.name = input.name.trim();
     if (input.code !== undefined) branch.code = input.code ? input.code.trim() : null;
+    if (input.companyCode !== undefined) {
+      branch.companyCode = input.companyCode ? input.companyCode.trim() : null;
+    }
     if (input.serviceUrl !== undefined) branch.serviceUrl = input.serviceUrl.trim();
     if (input.authType !== undefined) branch.authType = input.authType;
     if (input.authLoginUrl !== undefined) {
@@ -309,10 +312,9 @@ export class CompanyRadianConfigService {
       throw new NotFoundException(`Sucursal ${branchId} no encontrada`);
     }
 
-    const config = await this.configRepository.findOne({ where: { companyId } });
     return this.branchClient.testConnection(
       branch,
-      config?.companyCode?.trim() || undefined,
+      branch.companyCode?.trim() || undefined,
     );
   }
 }

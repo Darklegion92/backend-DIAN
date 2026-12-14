@@ -41,7 +41,6 @@ export class InitService implements OnModuleInit {
           CREATE TABLE IF NOT EXISTS \`company_radian_configs\` (
             \`id\` bigint(20) unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
             \`company_id\` bigint(20) unsigned NOT NULL UNIQUE,
-            \`company_code\` varchar(50) NULL,
             \`result_emails\` varchar(1000) NOT NULL,
             \`amount_tolerance\` decimal(10,2) NOT NULL DEFAULT 1.00,
             \`auto_apply_events\` tinyint(1) NOT NULL DEFAULT 1,
@@ -59,6 +58,7 @@ export class InitService implements OnModuleInit {
             \`company_id\` bigint(20) unsigned NOT NULL,
             \`name\` varchar(150) NOT NULL,
             \`code\` varchar(50) NULL,
+            \`company_code\` varchar(50) NULL,
             \`service_url\` varchar(500) NOT NULL,
             \`auth_type\` enum('LOGIN_TOKEN', 'BEARER', 'BASIC', 'API_KEY') NOT NULL DEFAULT 'LOGIN_TOKEN',
             \`auth_login_url\` varchar(500) NULL,
@@ -213,9 +213,9 @@ export class InitService implements OnModuleInit {
       definition: string;
     }> = [
       {
-        table: 'company_radian_configs',
+        table: 'company_branches',
         column: 'company_code',
-        definition: 'VARCHAR(50) NULL AFTER `company_id`',
+        definition: 'VARCHAR(50) NULL AFTER `code`',
       },
     ];
 

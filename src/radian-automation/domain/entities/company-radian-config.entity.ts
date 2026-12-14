@@ -7,7 +7,7 @@ import {
   ManyToOne,
   JoinColumn,
 } from 'typeorm';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import { Company } from '@/company/domain/entities/company.entity';
 
 @Entity('company_radian_configs')
@@ -19,13 +19,6 @@ export class CompanyRadianConfig {
   @ApiProperty({ example: 1 })
   @Column({ name: 'company_id', type: 'bigint', unsigned: true, unique: true })
   companyId: number;
-
-  @ApiPropertyOptional({
-    example: '001',
-    description: 'Código de empresa en SysPlus para seleccionar la carpeta Firebird (ej. 001, 002)',
-  })
-  @Column({ name: 'company_code', type: 'varchar', length: 50, nullable: true })
-  companyCode: string | null;
 
   @ManyToOne(() => Company)
   @JoinColumn({ name: 'company_id' })

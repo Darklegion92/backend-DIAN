@@ -81,7 +81,6 @@ describe('RadianAutomationOrchestratorService', () => {
     batchRepo.findOne.mockResolvedValue(batch);
     configRepo.findOne.mockResolvedValue({
       companyId: 1,
-      companyCode: '002',
       resultEmails: 'reporte@empresa.com',
       amountTolerance: 1.0,
       autoApplyEvents: true,
@@ -93,6 +92,7 @@ describe('RadianAutomationOrchestratorService', () => {
         companyId: 1,
         name: 'Sucursal 1',
         code: 'S1',
+        companyCode: '002',
         serviceUrl: 'https://s1.test',
         authType: BranchAuthType.BEARER,
         isActive: true,
@@ -102,6 +102,7 @@ describe('RadianAutomationOrchestratorService', () => {
         companyId: 1,
         name: 'Sucursal 2 (con falla)',
         code: 'S2',
+        companyCode: '003',
         serviceUrl: 'https://s2.test',
         authType: BranchAuthType.BEARER,
         isActive: true,
@@ -222,12 +223,21 @@ describe('RadianAutomationOrchestratorService', () => {
 
     const result = await orchestrator.processBatch('batch-123', rows, userSnapshot);
 
-    // Verificar que las sucursales recibieron el rango exacto y el companyCode configurado
+    // Verificar que las sucursales recibieron el rango exacto y el companyCode configurado en cada sucursal
     expect(branchClient.fetchAllDocuments).toHaveBeenCalledWith(
       expect.objectContaining({ id: 1 }),
       {
         companyNit: '901429119',
         companyCode: '002',
+        dateFrom: '2026-11-18',
+        dateTo: '2026-11-18',
+      },
+    );
+    expect(branchClient.fetchAllDocuments).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 2 }),
+      {
+        companyNit: '901429119',
+        companyCode: '003',
         dateFrom: '2026-11-18',
         dateTo: '2026-11-18',
       },
@@ -272,7 +282,6 @@ describe('RadianAutomationOrchestratorService', () => {
     batchRepo.findOne.mockResolvedValue(batch);
     configRepo.findOne.mockResolvedValue({
       companyId: 1,
-      companyCode: '002',
       resultEmails: 'reporte@empresa.com',
       amountTolerance: 1.0,
       autoApplyEvents: true,
@@ -284,6 +293,7 @@ describe('RadianAutomationOrchestratorService', () => {
         companyId: 1,
         name: 'Sucursal 1',
         code: 'S1',
+        companyCode: '002',
         serviceUrl: 'https://s1.test',
         authType: BranchAuthType.BEARER,
         isActive: true,

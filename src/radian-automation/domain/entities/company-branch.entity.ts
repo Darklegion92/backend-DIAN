@@ -33,6 +33,14 @@ export class CompanyBranch {
   @Column({ name: 'code', type: 'varchar', length: 50, nullable: true })
   code: string | null;
 
+  @ApiPropertyOptional({
+    example: '001',
+    description:
+      'Código de empresa en SysPlus para seleccionar la carpeta Firebird en esta sucursal (ej. 001, 002)',
+  })
+  @Column({ name: 'company_code', type: 'varchar', length: 50, nullable: true })
+  companyCode: string | null;
+
   @ApiProperty({ example: 'https://sucursal1.empresa.com/api/radian' })
   @Column({ name: 'service_url', type: 'varchar', length: 500 })
   serviceUrl: string;
