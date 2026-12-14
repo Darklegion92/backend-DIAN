@@ -52,6 +52,10 @@ NODE_ENV=development
 - **PORT**: Puerto donde correrá la aplicación (opcional, por defecto 3000)
 - **NODE_ENV**: Entorno de ejecución (`development`, `production`, `test`)
 
+### Automatización RADIAN y Correo SMTP (Opcional)
+- **RADIAN_CREDENTIALS_SECRET**: Clave secreta para cifrado AES-256-GCM de credenciales de sucursales (si no se define, se deriva automáticamente de `JWT_SECRET`).
+- **MAIL_HOST / MAIL_PORT / MAIL_USERNAME / MAIL_PASSWORD / MAIL_ENCRYPTION / MAIL_FROM_ADDRESS / MAIL_FROM_NAME**: Variables SMTP de respaldo para el envío del reporte consolidado RADIAN en caso de que la empresa no tenga configuración SMTP en `UserDian`.
+
 ## Ejemplo Específico para Desarrollo
 
 ```env

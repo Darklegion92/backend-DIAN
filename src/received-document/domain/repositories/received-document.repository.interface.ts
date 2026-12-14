@@ -5,5 +5,6 @@ import { ReceivedDocumentFilters } from '../interfaces/received-document-filters
 
 export interface IReceivedDocumentRepository {
     findAll(filters: ReceivedDocumentFilters): Promise<PaginatedResult<ReceivedDocument>>;
+    findByCufe(cufe: string): Promise<ReceivedDocument | null>;
     update(data: Partial<ReceivedDocument>, where: any): Promise<[number]>;
 } 

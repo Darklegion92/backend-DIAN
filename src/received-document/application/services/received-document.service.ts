@@ -61,6 +61,22 @@ export interface ResponseSendEvent {
     message: string;
 }
 
+export type SingleRadianEventStatus = 'PENDING' | 'APPLIED' | 'ALREADY_EXISTS' | 'FAILED' | 'SKIPPED';
+
+export interface ThreeEventsApplyResult {
+    event030: SingleRadianEventStatus;
+    event032: SingleRadianEventStatus;
+    event033: SingleRadianEventStatus;
+    isNotCredit: boolean;
+    overallStatus: 'APPLIED_ALL_3' | 'SKIPPED_NOT_CREDIT' | 'PARTIAL_ERROR' | 'FAILED';
+    responses: {
+        event030?: ResponseEventDian;
+        event032?: ResponseEventDian;
+        event033?: ResponseEventDian;
+    };
+    errorMessage?: string;
+}
+
 @Injectable()
 export class ReceivedDocumentService {
     private readonly logger = new Logger(ReceivedDocumentService.name);
@@ -250,6 +266,169 @@ export class ReceivedDocumentService {
             success: true,
             message: 'Evento de aceptación enviado correctamente'
         }
+    }
+
+    async findByCufe(cufe: string): Promise<ReceivedDocument | null> {
+        return this.receivedDocumentRepository.findByCufe(cufe);
+    }
+
+    private extractDianErrorText(response: ResponseEventDian): string {
+        const result = response?.ResponseDian?.Envelope?.Body?.SendEventUpdateStatusResponse?.SendEventUpdateStatusResult as any;
+        const err = result?.ErrorMessage?.string;
+        if (Array.isArray(err)) {
+            return err.join(' | ');
+        }
+        if (typeof err === 'string' && err.trim() !== '') {
+            return err;
+        }
+        if (typeof result?.StatusMessage === 'string' && result.StatusMessage.trim() !== '') {
+            return result.StatusMessage;
+        }
+        return response?.message || 'Error desconocido al enviar evento RADIAN';
+    }
+
+    private isDianEventAccepted(response: ResponseEventDian): { accepted: boolean; alreadyExists: boolean; isNotCredit: boolean; errorMessage?: string } {
+        const result = response?.ResponseDian?.Envelope?.Body?.SendEventUpdateStatusResponse?.SendEventUpdateStatusResult as any;
+        const errRaw = result?.ErrorMessage?.string;
+        const errText = Array.isArray(errRaw) ? errRaw.join(' | ') : (errRaw || '');
+
+        if (errText.includes('LGC62')) {
+            return { accepted: false, alreadyExists: false, isNotCredit: true, errorMessage: errText };
+        }
+
+        if (
+            response?.message === 'Ya se registro este evento para este documento.' ||
+            errText.includes('LGC01')
+        ) {
+            return { accepted: true, alreadyExists: true, isNotCredit: false };
+        }
+
+        const isValid = result?.IsValid;
+        if (isValid === 'false') {
+            return {
+                accepted: false,
+                alreadyExists: false,
+                isNotCredit: false,
+                errorMessage: this.extractDianErrorText(response),
+            };
+        }
+
+        if (isValid === 'true' || response?.success === true) {
+            return { accepted: true, alreadyExists: false, isNotCredit: false };
+        }
+
+        return {
+            accepted: false,
+            alreadyExists: false,
+            isNotCredit: false,
+            errorMessage: this.extractDianErrorText(response),
+        };
+    }
+
+    /**
+     * Aplica secuencialmente los 3 acuses RADIAN (1=030, 3=032, 4=033) para un CUFE
+     */
+    async applyThreeEventsForCufe(
+        cufe: string,
+        user: Pick<
+            User,
+            | 'document_person_responsible'
+            | 'first_name_person_responsible'
+            | 'last_name_person_responsible'
+            | 'organization_department_person_responsible'
+            | 'job_title_person_responsible'
+        >,
+        document_company: string,
+    ): Promise<ThreeEventsApplyResult> {
+        const company = await this.companyService.getCompanyByNit(document_company);
+
+        if (!company || !company.tokenDian) {
+            throw new HttpException(
+                'La compañía no existe o no tiene configurado tokenDian en la base de datos',
+                HttpStatus.BAD_REQUEST,
+            );
+        }
+
+        const result: ThreeEventsApplyResult = {
+            event030: 'PENDING',
+            event032: 'PENDING',
+            event033: 'PENDING',
+            isNotCredit: false,
+            overallStatus: 'FAILED',
+            responses: {},
+        };
+
+        const steps: Array<{
+            eventId: '1' | '3' | '4';
+            key: 'event030' | 'event032' | 'event033';
+        }> = [
+            { eventId: '1', key: 'event030' },
+            { eventId: '3', key: 'event032' },
+            { eventId: '4', key: 'event033' },
+        ];
+
+        let anyApplied = false;
+
+        for (let i = 0; i < steps.length; i++) {
+            const step = steps[i];
+            const payload: DataSendInvoiceEvent = {
+                event_id: step.eventId,
+                document_reference: { cufe },
+                issuer_party: {
+                    identification_number: user.document_person_responsible,
+                    first_name: user.first_name_person_responsible,
+                    last_name: user.last_name_person_responsible,
+                    organization_department: user.organization_department_person_responsible,
+                    job_title: user.job_title_person_responsible,
+                },
+            };
+
+            try {
+                const response = await this.sendDianEvent(payload, company.tokenDian);
+                result.responses[step.key] = response;
+                const check = this.isDianEventAccepted(response);
+
+                if (check.isNotCredit) {
+                    await this.receivedDocumentRepository.update({ state_document_id: 0 }, { where: { cufe } });
+                    result[step.key] = 'FAILED';
+                    for (let j = i + 1; j < steps.length; j++) {
+                        result[steps[j].key] = 'SKIPPED';
+                    }
+                    result.isNotCredit = true;
+                    result.overallStatus = 'SKIPPED_NOT_CREDIT';
+                    result.errorMessage = check.errorMessage;
+                    return result;
+                }
+
+                if (!check.accepted) {
+                    result[step.key] = 'FAILED';
+                    for (let j = i + 1; j < steps.length; j++) {
+                        result[steps[j].key] = 'SKIPPED';
+                    }
+                    result.overallStatus = anyApplied ? 'PARTIAL_ERROR' : 'FAILED';
+                    result.errorMessage = check.errorMessage;
+                    return result;
+                }
+
+                result[step.key] = check.alreadyExists ? 'ALREADY_EXISTS' : 'APPLIED';
+                anyApplied = true;
+            } catch (error: any) {
+                const errorMsg =
+                    error?.response?.data?.message ||
+                    error?.message ||
+                    'Error de comunicación con servicio APIDIAN';
+                result[step.key] = 'FAILED';
+                for (let j = i + 1; j < steps.length; j++) {
+                    result[steps[j].key] = 'SKIPPED';
+                }
+                result.overallStatus = anyApplied ? 'PARTIAL_ERROR' : 'FAILED';
+                result.errorMessage = errorMsg;
+                return result;
+            }
+        }
+
+        result.overallStatus = 'APPLIED_ALL_3';
+        return result;
     }
 
     /**

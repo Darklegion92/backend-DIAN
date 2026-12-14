@@ -12,6 +12,13 @@ export class ReceivedDocumentRepository implements IReceivedDocumentRepository {
         @InjectRepository(ReceivedDocument)
         private readonly receivedDocumentRepository: Repository<ReceivedDocument>,
     ) {}
+    async findByCufe(cufe: string): Promise<ReceivedDocument | null> {
+        if (!cufe) {
+            return null;
+        }
+        return this.receivedDocumentRepository.findOne({ where: { cufe } });
+    }
+
     async update(data: Partial<ReceivedDocument>, where: any): Promise<[number]> {
 
         const result = await this.receivedDocumentRepository.update(where.where,data);

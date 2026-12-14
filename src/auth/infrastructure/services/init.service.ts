@@ -23,11 +23,184 @@ export class InitService implements OnModuleInit {
       await this.createUsersSoltecTableIfNotExists();
       await this.createAppVersionsTableIfNotExists();
       await this.checkAndAddCompanyColumns();
+      await this.createRadianAutomationTablesIfNotExists();
       await this.createDefaultAdmin();
     } catch (error) {
       if (error instanceof Error) {
         this.logger.error('Error during initialization:', error.message);
       }
+    }
+  }
+
+  private async createRadianAutomationTablesIfNotExists() {
+    const tables: Array<{ name: string; sql: string }> = [
+      {
+        name: 'company_radian_configs',
+        sql: `
+          CREATE TABLE IF NOT EXISTS \`company_radian_configs\` (
+            \`id\` bigint(20) unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            \`company_id\` bigint(20) unsigned NOT NULL UNIQUE,
+            \`result_emails\` varchar(1000) NOT NULL,
+            \`amount_tolerance\` decimal(10,2) NOT NULL DEFAULT 1.00,
+            \`auto_apply_events\` tinyint(1) NOT NULL DEFAULT 1,
+            \`is_active\` tinyint(1) NOT NULL DEFAULT 1,
+            \`created_at\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            \`updated_at\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+          ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `,
+      },
+      {
+        name: 'company_branches',
+        sql: `
+          CREATE TABLE IF NOT EXISTS \`company_branches\` (
+            \`id\` bigint(20) unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            \`company_id\` bigint(20) unsigned NOT NULL,
+            \`name\` varchar(150) NOT NULL,
+            \`code\` varchar(50) NULL,
+            \`service_url\` varchar(500) NOT NULL,
+            \`auth_type\` enum('LOGIN_TOKEN', 'BEARER', 'BASIC', 'API_KEY') NOT NULL DEFAULT 'LOGIN_TOKEN',
+            \`auth_login_url\` varchar(500) NULL,
+            \`credentials_encrypted\` text NOT NULL,
+            \`is_active\` tinyint(1) NOT NULL DEFAULT 1,
+            \`last_sync_at\` datetime NULL,
+            \`created_at\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            \`updated_at\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX \`idx_company_branches_company_id\` (\`company_id\`)
+          ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `,
+      },
+      {
+        name: 'radian_automation_batches',
+        sql: `
+          CREATE TABLE IF NOT EXISTS \`radian_automation_batches\` (
+            \`id\` varchar(36) NOT NULL PRIMARY KEY,
+            \`company_id\` bigint(20) unsigned NOT NULL,
+            \`company_nit\` varchar(50) NOT NULL,
+            \`triggered_by_user_id\` varchar(36) NOT NULL,
+            \`original_filename\` varchar(255) NOT NULL,
+            \`status\` enum('PENDING','FETCHING_BRANCHES','CROSS_CHECKING','APPLYING_EVENTS','SENDING_EMAIL','COMPLETED','COMPLETED_WITH_ERRORS','FAILED') NOT NULL DEFAULT 'PENDING',
+            \`dry_run\` tinyint(1) NOT NULL DEFAULT 0,
+            \`date_from\` date NOT NULL,
+            \`date_to\` date NOT NULL,
+            \`total_excel_rows\` int(11) NOT NULL DEFAULT 0,
+            \`total_invoices\` int(11) NOT NULL DEFAULT 0,
+            \`total_non_invoices\` int(11) NOT NULL DEFAULT 0,
+            \`total_invalid_rows\` int(11) NOT NULL DEFAULT 0,
+            \`total_branch_documents\` int(11) NOT NULL DEFAULT 0,
+            \`total_matched_ok\` int(11) NOT NULL DEFAULT 0,
+            \`total_discrepancies\` int(11) NOT NULL DEFAULT 0,
+            \`total_not_found\` int(11) NOT NULL DEFAULT 0,
+            \`total_credit_eligible\` int(11) NOT NULL DEFAULT 0,
+            \`total_non_credit\` int(11) NOT NULL DEFAULT 0,
+            \`total_events_applied\` int(11) NOT NULL DEFAULT 0,
+            \`total_events_failed\` int(11) NOT NULL DEFAULT 0,
+            \`branch_sync_summary\` json NULL,
+            \`email_sent\` tinyint(1) NOT NULL DEFAULT 0,
+            \`email_sent_to\` varchar(1000) NULL,
+            \`error_message\` text NULL,
+            \`started_at\` datetime NULL,
+            \`finished_at\` datetime NULL,
+            \`created_at\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            \`updated_at\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX \`idx_radian_batches_company_id\` (\`company_id\`)
+          ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `,
+      },
+      {
+        name: 'branch_documents',
+        sql: `
+          CREATE TABLE IF NOT EXISTS \`branch_documents\` (
+            \`id\` bigint(20) unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            \`batch_id\` varchar(36) NOT NULL,
+            \`company_id\` bigint(20) unsigned NOT NULL,
+            \`branch_id\` bigint(20) unsigned NOT NULL,
+            \`branch_name\` varchar(150) NOT NULL,
+            \`external_id\` varchar(100) NULL,
+            \`prefix\` varchar(30) NULL,
+            \`document_number\` varchar(100) NOT NULL,
+            \`full_number\` varchar(130) NOT NULL,
+            \`normalized_number\` varchar(130) NOT NULL,
+            \`supplier_document\` varchar(50) NOT NULL,
+            \`supplier_name\` varchar(255) NULL,
+            \`issue_date\` date NULL,
+            \`subtotal_amount\` decimal(15,2) NULL,
+            \`tax_amount\` decimal(15,2) NOT NULL DEFAULT 0.00,
+            \`other_taxes_amount\` decimal(15,2) NOT NULL DEFAULT 0.00,
+            \`taxes_breakdown\` json NULL,
+            \`retentions_breakdown\` json NULL,
+            \`total_amount\` decimal(15,2) NOT NULL DEFAULT 0.00,
+            \`payment_form\` varchar(50) NULL,
+            \`cufe\` varchar(255) NULL,
+            \`raw_payload\` json NULL,
+            \`created_at\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX \`idx_branch_docs_batch_id\` (\`batch_id\`),
+            INDEX \`idx_branch_docs_branch_id\` (\`branch_id\`),
+            INDEX \`idx_branch_docs_match\` (\`batch_id\`, \`supplier_document\`, \`normalized_number\`)
+          ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `,
+      },
+      {
+        name: 'radian_review_items',
+        sql: `
+          CREATE TABLE IF NOT EXISTS \`radian_review_items\` (
+            \`id\` bigint(20) unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            \`batch_id\` varchar(36) NOT NULL,
+            \`company_id\` bigint(20) unsigned NOT NULL,
+            \`excel_row_number\` int(11) NOT NULL,
+            \`excel_document_type\` varchar(100) NULL,
+            \`excel_cufe\` varchar(255) NULL,
+            \`excel_prefix\` varchar(50) NULL,
+            \`excel_folio\` varchar(100) NULL,
+            \`excel_document_number\` varchar(150) NULL,
+            \`excel_normalized_number\` varchar(150) NULL,
+            \`excel_payment_form\` varchar(50) NULL,
+            \`is_credit\` tinyint(1) NOT NULL DEFAULT 0,
+            \`excel_issue_date\` date NULL,
+            \`excel_reception_date\` datetime NULL,
+            \`excel_supplier_document\` varchar(50) NULL,
+            \`excel_supplier_name\` varchar(255) NULL,
+            \`excel_receiver_document\` varchar(50) NULL,
+            \`excel_receiver_name\` varchar(255) NULL,
+            \`excel_invoice_amount\` decimal(15,2) NOT NULL DEFAULT 0.00,
+            \`excel_tax_amount\` decimal(15,2) NOT NULL DEFAULT 0.00,
+            \`excel_other_taxes_amount\` decimal(15,2) NOT NULL DEFAULT 0.00,
+            \`excel_taxes_breakdown\` json NULL,
+            \`excel_retentions_breakdown\` json NULL,
+            \`excel_dian_status\` varchar(100) NULL,
+            \`excel_group\` varchar(50) NULL,
+            \`branch_document_id\` bigint(20) unsigned NULL,
+            \`branch_id\` bigint(20) unsigned NULL,
+            \`branch_name\` varchar(150) NULL,
+            \`branch_issue_date\` date NULL,
+            \`branch_invoice_amount\` decimal(15,2) NULL,
+            \`branch_tax_amount\` decimal(15,2) NULL,
+            \`branch_other_taxes_amount\` decimal(15,2) NULL,
+            \`branch_taxes_breakdown\` json NULL,
+            \`amount_difference\` decimal(15,2) NULL,
+            \`tax_difference\` decimal(15,2) NULL,
+            \`other_taxes_difference\` decimal(15,2) NULL,
+            \`review_status\` enum('MATCHED_OK','DISCREPANCY','NOT_FOUND_IN_BRANCHES','DUPLICATE_IN_BRANCHES','SKIPPED_NON_INVOICE','SKIPPED_NOT_RECEIVED','INVALID_EXCEL_ROW') NOT NULL,
+            \`mismatch_fields\` json NULL,
+            \`review_notes\` text NULL,
+            \`radian_status\` enum('PENDING','SKIPPED_NOT_INVOICE','SKIPPED_NOT_RECEIVED','SKIPPED_REVIEW_FAILED','SKIPPED_NOT_CREDIT','SKIPPED_NO_CUFE','SKIPPED_ALREADY_ACCEPTED','SKIPPED_DRY_RUN','APPLIED_ALL_3','PARTIAL_ERROR','FAILED') NOT NULL DEFAULT 'PENDING',
+            \`event_030_status\` varchar(30) NULL,
+            \`event_032_status\` varchar(30) NULL,
+            \`event_033_status\` varchar(30) NULL,
+            \`radian_response_log\` json NULL,
+            \`radian_error_message\` text NULL,
+            \`processed_at\` datetime NULL,
+            \`created_at\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            \`updated_at\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX \`idx_radian_review_batch_id\` (\`batch_id\`),
+            INDEX \`idx_radian_review_status\` (\`batch_id\`, \`review_status\`, \`radian_status\`)
+          ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        `,
+      },
+    ];
+
+    for (const table of tables) {
+      await this.dataSource.query(table.sql);
+      this.logger.log(`✅ Tabla ${table.name} verificada/creada exitosamente`);
     }
   }
 
