@@ -481,6 +481,7 @@ export class DocumentService {
         : '/root/apidian/storage/app/public');
     const routeXml = `${basePath}/${document.identificationNumber}/${fileName}`;
 
+    let existingXmlContent: string | null = null;
     try {
       await fs.access(routeXml);
       // Validar si el archivo está vacío
@@ -489,13 +490,19 @@ export class DocumentService {
         this.logger.log(
           `El archivo XML ya existe y no está vacío: ${routeXml}`,
         );
-        return;
+        existingXmlContent = await fs.readFile(routeXml, 'utf8');
+      } else {
+        this.logger.log(
+          `El archivo XML existe pero está vacío, se regenerará: ${routeXml}`,
+        );
       }
-      this.logger.log(
-        `El archivo XML existe pero está vacío, se regenerará: ${routeXml}`,
-      );
     } catch {
       // El archivo no existe
+    }
+
+    if (existingXmlContent) {
+      await this.ensureAdXmlCopy(basePath, document, existingXmlContent);
+      return;
     }
 
     let xmlContent = this.buildXmlFromResponseDian(document.responseDian);
@@ -540,9 +547,49 @@ export class DocumentService {
     await fs.writeFile(routeXml, xmlContent, 'utf8');
 
     // Guardar una copia con el prefijo "ad" para que apidian pueda anexarlo al ZIP
-    const adFileName = `ad${document.prefix}${document.number}.xml`;
+    await this.ensureAdXmlCopy(basePath, document, xmlContent);
+  }
+
+  private extractAdFileName(xmlContent: string, document: Document): string {
+    const match = xmlContent.match(
+      /<XmlFileName[^>]*>([^<]+)<\/XmlFileName>/i,
+    );
+    const rawXmlFileName = match?.[1]?.trim();
+
+    if (rawXmlFileName) {
+      const adBaseName = rawXmlFileName
+        .replace(/fv/g, 'ad')
+        .replace(/nc/g, 'ad')
+        .replace(/nd/g, 'ad')
+        .replace(/srv/g, 'ad')
+        .replace(/ttr/g, 'ad')
+        .replace(/pos/g, 'ad');
+      return adBaseName.endsWith('.xml') ? adBaseName : `${adBaseName}.xml`;
+    }
+
+    return `ad${document.prefix}${document.number}.xml`;
+  }
+
+  private async ensureAdXmlCopy(
+    basePath: string,
+    document: Document,
+    xmlContent: string,
+  ): Promise<void> {
+    const adFileName = this.extractAdFileName(xmlContent, document);
     const routeAdXml = `${basePath}/${document.identificationNumber}/${adFileName}`;
+
     try {
+      await fs.access(routeAdXml);
+      const stats = await fs.stat(routeAdXml);
+      if (stats.size > 0) {
+        return;
+      }
+    } catch {
+      // El archivo ad- XML no existe
+    }
+
+    try {
+      await fs.mkdir(path.dirname(routeAdXml), { recursive: true });
       await fs.writeFile(routeAdXml, xmlContent, 'utf8');
       this.logger.log(`Copia ad- XML guardada en: ${routeAdXml}`);
     } catch (err) {
