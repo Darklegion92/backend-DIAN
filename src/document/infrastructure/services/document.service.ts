@@ -17,6 +17,7 @@ import { User } from '@/auth/domain/entities/user.entity';
 import { CompanyService } from '@/company/application/services/company.service';
 import { GenerateDataService } from '@/common/infrastructure/services/generate-data.service';
 import { CreditNoteXmlGeneratorService } from '@/credit-note/infrastructure/services/credit-note-xml-generator.service';
+import { AttachedDocumentXmlGeneratorService } from './attached-document-xml-generator.service';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 
@@ -32,6 +33,7 @@ export class DocumentService {
     private readonly companyService: CompanyService,
     private readonly generateDataService: GenerateDataService,
     private readonly creditNoteXmlGeneratorService: CreditNoteXmlGeneratorService,
+    private readonly attachedDocumentXmlGeneratorService: AttachedDocumentXmlGeneratorService,
   ) {}
 
   /**
@@ -550,11 +552,15 @@ export class DocumentService {
     await this.ensureAdXmlCopy(basePath, document, xmlContent);
   }
 
-  private extractAdFileName(xmlContent: string, document: Document): string {
+  private extractRawXmlFileName(xmlContent: string): string | null {
     const match = xmlContent.match(
       /<XmlFileName[^>]*>([^<]+)<\/XmlFileName>/i,
     );
-    const rawXmlFileName = match?.[1]?.trim();
+    return match?.[1]?.trim() || null;
+  }
+
+  private extractAdFileName(xmlContent: string, document: Document): string {
+    const rawXmlFileName = this.extractRawXmlFileName(xmlContent);
 
     if (rawXmlFileName) {
       const adBaseName = rawXmlFileName
@@ -573,27 +579,49 @@ export class DocumentService {
   private async ensureAdXmlCopy(
     basePath: string,
     document: Document,
-    xmlContent: string,
+    rptaXmlContent: string,
   ): Promise<void> {
-    const adFileName = this.extractAdFileName(xmlContent, document);
+    const rawXmlFileName = this.extractRawXmlFileName(rptaXmlContent);
+    const adFileName = this.extractAdFileName(rptaXmlContent, document);
     const routeAdXml = `${basePath}/${document.identificationNumber}/${adFileName}`;
 
     try {
       await fs.access(routeAdXml);
       const stats = await fs.stat(routeAdXml);
       if (stats.size > 0) {
-        return;
+        const existingAdContent = await fs.readFile(routeAdXml, 'utf8');
+        if (existingAdContent.includes('<AttachedDocument')) {
+          return;
+        }
+        this.logger.log(
+          `El archivo ${routeAdXml} no tiene estructura AttachedDocument, se regenerará.`,
+        );
       }
     } catch {
       // El archivo ad- XML no existe
     }
 
     try {
+      const company = await this.companyService.getCompanyByNit(
+        document.identificationNumber,
+      );
+      const attachedDocumentXml =
+        await this.attachedDocumentXmlGeneratorService.generateAttachedDocument(
+          {
+            document,
+            company,
+            rptaXmlContent,
+            basePath,
+            rawXmlFileName,
+          },
+        );
       await fs.mkdir(path.dirname(routeAdXml), { recursive: true });
-      await fs.writeFile(routeAdXml, xmlContent, 'utf8');
-      this.logger.log(`Copia ad- XML guardada en: ${routeAdXml}`);
+      await fs.writeFile(routeAdXml, attachedDocumentXml, 'utf8');
+      this.logger.log(`AttachedDocument XML guardado en: ${routeAdXml}`);
     } catch (err) {
-      this.logger.error(`Error al guardar copia ad- XML: ${err.message}`);
+      this.logger.error(
+        `Error al generar/guardar AttachedDocument XML: ${err.message}`,
+      );
     }
   }
 

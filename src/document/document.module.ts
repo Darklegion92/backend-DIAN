@@ -12,6 +12,7 @@ import { CompaniesModule } from '@/company/companies.module';
 
 import { DocumentController } from './presentation/controllers/document.controller';
 import { DocumentService } from './infrastructure/services/document.service';
+import { AttachedDocumentXmlGeneratorService } from './infrastructure/services/attached-document-xml-generator.service';
 import { Document } from './domain/entities/document.entity';
 import { DocumentRepository } from '@/invoice/infrastructure/repositories/document.repository';
 
@@ -40,6 +41,7 @@ import { MailProcessor } from './infrastructure/queue/mail.processor';
   controllers: [DocumentController],
   providers: [
     DocumentService,
+    AttachedDocumentXmlGeneratorService,
     DocumentRepository,
     
     
@@ -51,6 +53,7 @@ import { MailProcessor } from './infrastructure/queue/mail.processor';
   ],
   exports: [
     DocumentService,
+    AttachedDocumentXmlGeneratorService,
     DocumentRepository,
     DocumentProcessorFactory
   ]
