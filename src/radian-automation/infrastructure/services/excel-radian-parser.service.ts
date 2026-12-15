@@ -162,6 +162,14 @@ export class ExcelRadianParserService {
     return `${prefix || ''}${folio || ''}`.replace(/[\s\-_]/g, '').toUpperCase();
   }
 
+  stripLeadingZerosFromFolio(folio: string): string {
+    const trimmed = (folio || '').trim();
+    if (!trimmed) {
+      return '';
+    }
+    return trimmed.replace(/^0+(?=\d)/, '');
+  }
+
   private normalizeText(text: string): string {
     return (text || '')
       .normalize('NFD')
@@ -337,8 +345,10 @@ export class ExcelRadianParserService {
       const group =
         col.group >= 0 ? this.extractCellText(getCell(values, col.group)) : 'Recibido';
       const cufe = this.extractCellText(getCell(values, col.cufe));
-      const folio = this.extractCellText(getCell(values, col.folio));
-      const prefix = this.extractCellText(getCell(values, col.prefix));
+      const folio = this.stripLeadingZerosFromFolio(
+        this.extractCellText(getCell(values, col.folio)),
+      );
+      const prefix = this.extractCellText(getCell(values, col.prefix)).trim();
       const paymentForm = this.extractCellText(getCell(values, col.paymentForm));
       const issueDate = this.parseDateValue(getCell(values, col.issueDate));
       const receptionDate = this.parseDateTimeValue(getCell(values, col.receptionDate));
@@ -388,9 +398,6 @@ export class ExcelRadianParserService {
 
       const missingFields: MismatchField[] = [];
       if (isInvoice && isReceived) {
-        if (!prefix) {
-          missingFields.push(MismatchField.PREFIX);
-        }
         if (!folio) {
           missingFields.push(MismatchField.FOLIO);
         }
@@ -405,6 +412,8 @@ export class ExcelRadianParserService {
         }
       }
 
+      const documentNumber = prefix ? `${prefix}${folio}` : folio;
+
       parsedRows.push({
         excelRowNumber: rowNumber,
         documentType,
@@ -414,7 +423,7 @@ export class ExcelRadianParserService {
         cufe,
         prefix,
         folio,
-        documentNumber: `${prefix}${folio}`,
+        documentNumber,
         normalizedNumber: this.normalizeDocumentNumber(prefix, folio),
         paymentForm,
         isCredit,

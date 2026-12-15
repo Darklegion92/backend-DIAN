@@ -52,13 +52,13 @@ describe('ExcelRadianParserService', () => {
     return Buffer.from(buf);
   }
 
-  it('should parse 32-column DIAN Excel, additional taxes, DD-MM-YYYY date, and flag missing prefix/folio', async () => {
+  it('should parse 32-column DIAN Excel, allow missing prefix, strip leading zeros in folio, and flag missing folio', async () => {
     const buffer = await buildDianExcelBuffer([
-      // 1. Factura electrónica crédito con prefijo alfanumérico y INPP adicional
+      // 1. Factura electrónica crédito con prefijo alfanumérico, folio con ceros a la izquierda y INPP adicional
       [
         'Factura electrónica',
         '66a8d4d810cf66f6dcf22959d6cca65c7adacf7e8f355aa0034786c44d139b5c',
-        '600980074',
+        '000600980074',
         'FE',
         'COP',
         '2',
@@ -101,11 +101,11 @@ describe('ExcelRadianParserService', () => {
         'Aprobado con notificación',
         'Recibido',
       ],
-      // 3. Factura electrónica SIN prefijo -> debe marcar MismatchField.PREFIX
+      // 3. Factura electrónica SIN prefijo y folio con 0 a la izquierda -> válida, sin prefijo, folio sin ceros a la izquierda
       [
         'Factura electrónica',
         'a837127c4daaca4ebd552e0729b8f9a6e9b459d55cdb0bcb1291e2f07ebfa2135',
-        '3600',
+        '003600',
         '',
         'COP',
         '1',
@@ -176,6 +176,8 @@ describe('ExcelRadianParserService', () => {
     expect(row1.issueDate).toBe('2026-11-18');
     expect(row1.prefix).toBe('FE');
     expect(row1.folio).toBe('600980074');
+    expect(row1.documentNumber).toBe('FE600980074');
+    expect(row1.normalizedNumber).toBe('FE600980074');
     expect(row1.ivaAmount).toBe(3435.6);
     expect(row1.otherTaxesAmount).toBe(13824);
     expect(row1.taxesBreakdown.inpp).toBe(13824);
@@ -190,7 +192,11 @@ describe('ExcelRadianParserService', () => {
 
     const row3 = result.rows[2];
     expect(row3.isCredit).toBe(false);
-    expect(row3.missingFields).toContain(MismatchField.PREFIX);
+    expect(row3.prefix).toBe('');
+    expect(row3.folio).toBe('3600');
+    expect(row3.documentNumber).toBe('3600');
+    expect(row3.normalizedNumber).toBe('3600');
+    expect(row3.missingFields).toEqual([]);
 
     const row4 = result.rows[3];
     expect(row4.missingFields).toContain(MismatchField.FOLIO);

@@ -43,7 +43,7 @@ export class RadianCrossCheckService {
     const cleanNumber = (number || '')
       .replace(/[\s\-_]/g, '')
       .toUpperCase()
-      .replace(/^0+/, '');
+      .replace(/^0+(?=\d)/, '');
     return `${cleanPrefix}${cleanNumber}`;
   }
 
@@ -180,7 +180,7 @@ export class RadianCrossCheckService {
         continue;
       }
 
-      // 3. Campos obligatorios en Excel (Prefijo, Folio/Número, NIT Emisor, Fecha Emisión, CUFE)
+      // 3. Campos obligatorios en Excel (Folio/Número, NIT Emisor, Fecha Emisión, CUFE — Prefijo es opcional)
       if (row.missingFields.length > 0) {
         items.push({
           ...baseItem,

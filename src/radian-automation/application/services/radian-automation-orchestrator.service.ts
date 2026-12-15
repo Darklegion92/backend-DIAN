@@ -364,12 +364,12 @@ export class RadianAutomationOrchestratorService {
 
             for (const item of items) {
               const prefix = (item.prefix || '').trim() || null;
-              const docNumber = (item.number || item.fullNumber || '').trim();
+              const rawNumber = (item.number || '').trim();
+              const docNumber = rawNumber || (item.fullNumber || '').trim();
               const fullNumber = (item.fullNumber || `${prefix || ''}${docNumber}`).trim();
-              const normalizedNumber = this.crossCheckService.normalizeFullNumber(
-                prefix,
-                docNumber || fullNumber,
-              );
+              const normalizedNumber = rawNumber
+                ? this.crossCheckService.normalizeFullNumber(prefix, rawNumber)
+                : this.crossCheckService.normalizeFullNumber(null, fullNumber);
               const otherTaxesAmount = BranchDocumentClientService.computeOtherTaxesAmount(
                 item.otherTaxesAmount,
                 item.taxesBreakdown,

@@ -41,7 +41,7 @@ export class RadianReportMailerService {
       { label: 'Total Filas Excel', value: batch.totalExcelRows },
       { label: 'Total Facturas Electrónicas', value: batch.totalInvoices },
       { label: 'Total No Facturas (Notas/Otros)', value: batch.totalNonInvoices },
-      { label: 'Filas Inválidas (Falta Prefijo/Folio/etc.)', value: batch.totalInvalidRows },
+      { label: 'Filas Inválidas (Falta Folio/NIT/Fecha/CUFE)', value: batch.totalInvalidRows },
       { label: 'Documentos Consultados Sucursales', value: batch.totalBranchDocuments },
       { label: 'Revisión OK (MATCHED_OK)', value: batch.totalMatchedOk },
       { label: 'Discrepancias (Fecha/Total/IVA/Otros Imp.)', value: batch.totalDiscrepancies },
@@ -266,7 +266,7 @@ export class RadianReportMailerService {
           <tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">Total filas Excel</td><td style="text-align:right;padding:6px 10px;border:1px solid #e5e7eb;">${batch.totalExcelRows}</td></tr>
           <tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">Facturas electrónicas recibidas</td><td style="text-align:right;padding:6px 10px;border:1px solid #e5e7eb;">${batch.totalInvoices}</td></tr>
           <tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">No aplicables (Notas crédito/otros)</td><td style="text-align:right;padding:6px 10px;border:1px solid #e5e7eb;">${batch.totalNonInvoices}</td></tr>
-          <tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">Errores de formato Excel (Prefijo/Folio/etc.)</td><td style="text-align:right;padding:6px 10px;border:1px solid #e5e7eb;">${batch.totalInvalidRows}</td></tr>
+          <tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">Errores de formato Excel (Folio/NIT/Fecha/CUFE)</td><td style="text-align:right;padding:6px 10px;border:1px solid #e5e7eb;">${batch.totalInvalidRows}</td></tr>
           <tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">Documentos consultados en sucursales</td><td style="text-align:right;padding:6px 10px;border:1px solid #e5e7eb;">${batch.totalBranchDocuments}</td></tr>
           <tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">Revisión aprobada (MATCHED_OK)</td><td style="text-align:right;padding:6px 10px;border:1px solid #e5e7eb;"><strong>${batch.totalMatchedOk}</strong></td></tr>
           <tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">Discrepancias (Fecha/Total/IVA/Otros Imp.)</td><td style="text-align:right;padding:6px 10px;border:1px solid #e5e7eb;">${batch.totalDiscrepancies}</td></tr>

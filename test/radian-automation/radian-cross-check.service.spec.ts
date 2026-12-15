@@ -165,9 +165,31 @@ describe('RadianCrossCheckService', () => {
     expect(items[1].radianStatus).toBe(RadianEventApplyStatus.SKIPPED_REVIEW_FAILED);
   });
 
-  it('should flag INVALID_EXCEL_ROW when PREFIX or FOLIO is missing, exclude credit notes completely, and skip other non-invoices', () => {
+  it('should match invoices without prefix using only folio number (and match branch docs with leading zeros)', () => {
+    const rowNoPrefix = makeRow({
+      prefix: '',
+      folio: '3600',
+      documentNumber: '3600',
+      normalizedNumber: '3600',
+      missingFields: [],
+    });
+    const docInBranch = makeBranchDoc({
+      prefix: null,
+      documentNumber: '003600',
+      fullNumber: '003600',
+      normalizedNumber: '003600',
+    });
+
+    const items = service.crossCheckRows('batch-1', 1, [rowNoPrefix], [docInBranch], 1.0);
+
+    expect(items).toHaveLength(1);
+    expect(items[0].reviewStatus).toBe(RadianReviewStatus.MATCHED_OK);
+    expect(items[0].radianStatus).toBe(RadianEventApplyStatus.PENDING);
+  });
+
+  it('should flag INVALID_EXCEL_ROW when FOLIO is missing, exclude credit notes completely, and skip other non-invoices', () => {
     const rows = [
-      makeRow({ prefix: '', documentNumber: '3600', missingFields: [MismatchField.PREFIX] }),
+      makeRow({ prefix: 'FE', folio: '', documentNumber: 'FE', missingFields: [MismatchField.FOLIO] }),
       makeRow({
         documentType: 'Nota de crédito electrónica',
         isInvoice: false,
@@ -184,7 +206,7 @@ describe('RadianCrossCheckService', () => {
 
     expect(items).toHaveLength(2);
     expect(items[0].reviewStatus).toBe(RadianReviewStatus.INVALID_EXCEL_ROW);
-    expect(items[0].mismatchFields).toEqual([MismatchField.PREFIX]);
+    expect(items[0].mismatchFields).toEqual([MismatchField.FOLIO]);
     expect(items[0].radianStatus).toBe(RadianEventApplyStatus.SKIPPED_REVIEW_FAILED);
 
     expect(items[1].excelDocumentType).toBe('Nota de débito electrónica');
