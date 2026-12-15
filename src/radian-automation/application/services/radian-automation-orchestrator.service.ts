@@ -499,21 +499,27 @@ export class RadianAutomationOrchestratorService {
         `[PHASE 2: CROSS_CHECKING DONE] ${savedItems.length} filas procesadas (crossCheck=${crossCheckMs}ms, saveDB=${Date.now() - reviewSaveStartMs}ms)`,
       );
 
-      // Fase 3: Aplicar los 3 acuses SOLO a Facturas de Crédito con MATCHED_OK
+      // Fase 3: Aplicar 3 acuses a Facturas de Crédito MATCHED_OK y solo 1er acuse (030) a Facturas de Crédito que fallen validación
       batch.status = RadianBatchStatus.APPLYING_EVENTS;
       await this.batchRepository.save(batch);
 
       const phase3StartMs = Date.now();
       const shouldApply = !batch.dryRun && Boolean(config?.autoApplyEvents ?? true);
-      const eligibleCount = savedItems.filter(
+      const eligible3Count = savedItems.filter(
         (item) =>
           item.reviewStatus === RadianReviewStatus.MATCHED_OK &&
           item.isCredit &&
           item.radianStatus === RadianEventApplyStatus.PENDING,
       ).length;
+      const eligible030OnlyCount = savedItems.filter(
+        (item) =>
+          this.isFailedValidationStatus(item.reviewStatus) &&
+          item.isCredit &&
+          item.radianStatus === RadianEventApplyStatus.PENDING,
+      ).length;
       this.logBatchStep(
         batch.id,
-        `[PHASE 3: APPLYING_EVENTS] shouldApply=${shouldApply} elegibles=${eligibleCount}`,
+        `[PHASE 3: APPLYING_EVENTS] shouldApply=${shouldApply} elegibles3Acuses=${eligible3Count} elegiblesSolo030=${eligible030OnlyCount}`,
       );
       await this.applyEventsForItems(
         savedItems,
@@ -605,6 +611,15 @@ export class RadianAutomationOrchestratorService {
     }
   }
 
+  private isFailedValidationStatus(status: RadianReviewStatus): boolean {
+    return (
+      status === RadianReviewStatus.DISCREPANCY ||
+      status === RadianReviewStatus.NOT_FOUND_IN_BRANCHES ||
+      status === RadianReviewStatus.DUPLICATE_IN_BRANCHES ||
+      status === RadianReviewStatus.INVALID_EXCEL_ROW
+    );
+  }
+
   private async applyEventsForItems(
     items: RadianReviewItem[],
     companyNit: string,
@@ -613,13 +628,18 @@ export class RadianAutomationOrchestratorService {
     batchId?: string,
   ): Promise<void> {
     for (const item of items) {
+      const isMatchedCredit = item.reviewStatus === RadianReviewStatus.MATCHED_OK;
+      const isFailedCredit = this.isFailedValidationStatus(item.reviewStatus);
+
       if (
-        item.reviewStatus !== RadianReviewStatus.MATCHED_OK ||
+        (!isMatchedCredit && !isFailedCredit) ||
         !item.isCredit ||
         item.radianStatus !== RadianEventApplyStatus.PENDING
       ) {
         continue;
       }
+
+      const onlyFirstEvent = isFailedCredit;
 
       if (!item.excelCufe) {
         item.radianStatus = RadianEventApplyStatus.SKIPPED_NO_CUFE;
@@ -651,16 +671,32 @@ export class RadianAutomationOrchestratorService {
         continue;
       }
 
+      if (onlyFirstEvent && existing?.acu_recibo) {
+        item.radianStatus = RadianEventApplyStatus.APPLIED_030_ONLY;
+        item.event030Status = SingleEventStatus.ALREADY_EXISTS;
+        item.event032Status = SingleEventStatus.SKIPPED;
+        item.event033Status = SingleEventStatus.SKIPPED;
+        item.processedAt = new Date();
+        await this.reviewItemRepository.save(item);
+        continue;
+      }
+
       const itemStartMs = Date.now();
-      const applyResult = await this.receivedDocumentService.applyThreeEventsForCufe(
-        item.excelCufe,
-        userSnapshot as any,
-        companyNit,
-      );
+      const applyResult = onlyFirstEvent
+        ? await this.receivedDocumentService.applyFirstEventForCufe(
+            item.excelCufe,
+            userSnapshot as any,
+            companyNit,
+          )
+        : await this.receivedDocumentService.applyThreeEventsForCufe(
+            item.excelCufe,
+            userSnapshot as any,
+            companyNit,
+          );
       if (batchId) {
         this.logBatchStep(
           batchId,
-          `Eventos DIAN factura ${item.excelDocumentNumber || item.excelFolio || item.excelCufe.slice(0, 12)}: ${applyResult.overallStatus} (${Date.now() - itemStartMs}ms)`,
+          `Eventos DIAN factura ${item.excelDocumentNumber || item.excelFolio || item.excelCufe.slice(0, 12)} (${onlyFirstEvent ? 'solo 030 por falla en validación' : '3 acuses'}): ${applyResult.overallStatus} (${Date.now() - itemStartMs}ms)`,
         );
       }
 
@@ -674,6 +710,9 @@ export class RadianAutomationOrchestratorService {
       switch (applyResult.overallStatus) {
         case 'APPLIED_ALL_3':
           item.radianStatus = RadianEventApplyStatus.APPLIED_ALL_3;
+          break;
+        case 'APPLIED_030_ONLY':
+          item.radianStatus = RadianEventApplyStatus.APPLIED_030_ONLY;
           break;
         case 'SKIPPED_NOT_CREDIT':
           item.radianStatus = RadianEventApplyStatus.SKIPPED_NOT_CREDIT;
@@ -938,7 +977,8 @@ export class RadianAutomationOrchestratorService {
 
     const eligibleItems = items.filter(
       (item) =>
-        item.reviewStatus === RadianReviewStatus.MATCHED_OK &&
+        (item.reviewStatus === RadianReviewStatus.MATCHED_OK ||
+          this.isFailedValidationStatus(item.reviewStatus)) &&
         item.isCredit &&
         (item.radianStatus === RadianEventApplyStatus.FAILED ||
           item.radianStatus === RadianEventApplyStatus.PARTIAL_ERROR ||

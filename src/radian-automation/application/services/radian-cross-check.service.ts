@@ -9,7 +9,6 @@ import {
 } from '../../domain/enums/radian-automation.enums';
 import {
   ParsedDianExcelRow,
-  TaxesBreakdown,
 } from '../../domain/interfaces/branch-service-contract.interface';
 import { BranchDocumentClientService } from '../../infrastructure/services/branch-document-client.service';
 
@@ -47,6 +46,18 @@ export class RadianCrossCheckService {
     return `${cleanPrefix}${cleanNumber}`;
   }
 
+  extractYearMonth(isoDate?: string | null): string | null {
+    if (!isoDate) return null;
+    const match = String(isoDate).trim().match(/^(\d{4})-(\d{2})-\d{2}$/);
+    return match ? `${match[1]}-${match[2]}` : null;
+  }
+
+  isSameIssueMonth(excelDate?: string | null, branchDate?: string | null): boolean {
+    const excelMonth = this.extractYearMonth(excelDate);
+    const branchMonth = this.extractYearMonth(branchDate);
+    return Boolean(excelMonth && branchMonth && excelMonth === branchMonth);
+  }
+
   private formatMissingFieldLabel(field: MismatchField): string {
     switch (field) {
       case MismatchField.PREFIX:
@@ -64,37 +75,19 @@ export class RadianCrossCheckService {
     }
   }
 
-  private getDifferingOtherTaxKeys(
-    excelTaxes: Partial<TaxesBreakdown> | null,
-    branchTaxes: Partial<TaxesBreakdown> | null,
-    tolerance: number,
-  ): string[] {
-    if (!excelTaxes || !branchTaxes) {
-      return [];
+  private buildFailedValidationRadianFields(isCredit: boolean): Partial<RadianReviewItem> {
+    if (isCredit) {
+      return {
+        radianStatus: RadianEventApplyStatus.PENDING,
+        event030Status: SingleEventStatus.PENDING,
+        event032Status: SingleEventStatus.SKIPPED,
+        event033Status: SingleEventStatus.SKIPPED,
+      };
     }
-    const labels: Array<{ key: keyof TaxesBreakdown; label: string }> = [
-      { key: 'ica', label: 'ICA' },
-      { key: 'ic', label: 'IC' },
-      { key: 'inc', label: 'INC' },
-      { key: 'timbre', label: 'Timbre' },
-      { key: 'incBolsas', label: 'INC Bolsas' },
-      { key: 'inCarbono', label: 'IN Carbono' },
-      { key: 'inCombustibles', label: 'IN Combustibles' },
-      { key: 'icDatos', label: 'IC Datos' },
-      { key: 'icl', label: 'ICL' },
-      { key: 'inpp', label: 'INPP' },
-      { key: 'ibua', label: 'IBUA' },
-      { key: 'icui', label: 'ICUI' },
-    ];
-    const diffs: string[] = [];
-    for (const item of labels) {
-      const a = Number(excelTaxes[item.key] || 0);
-      const b = Number(branchTaxes[item.key] || 0);
-      if (Math.abs(a - b) > tolerance) {
-        diffs.push(`${item.label} (Excel=${a.toFixed(2)} vs Sucursal=${b.toFixed(2)})`);
-      }
-    }
-    return diffs;
+
+    return {
+      radianStatus: RadianEventApplyStatus.SKIPPED_REVIEW_FAILED,
+    };
   }
 
   crossCheckRows(
@@ -186,7 +179,7 @@ export class RadianCrossCheckService {
           ...baseItem,
           reviewStatus: RadianReviewStatus.INVALID_EXCEL_ROW,
           mismatchFields: row.missingFields,
-          radianStatus: RadianEventApplyStatus.SKIPPED_REVIEW_FAILED,
+          ...this.buildFailedValidationRadianFields(row.isCredit),
           reviewNotes: row.missingFields
             .map((f) => this.formatMissingFieldLabel(f))
             .join('; '),
@@ -206,7 +199,7 @@ export class RadianCrossCheckService {
         items.push({
           ...baseItem,
           reviewStatus: RadianReviewStatus.NOT_FOUND_IN_BRANCHES,
-          radianStatus: RadianEventApplyStatus.SKIPPED_REVIEW_FAILED,
+          ...this.buildFailedValidationRadianFields(row.isCredit),
           reviewNotes: `No se encontró el documento ${row.documentNumber} del emisor ${row.supplierDocument} en ninguna sucursal para el rango de fechas`,
         });
         continue;
@@ -217,11 +210,17 @@ export class RadianCrossCheckService {
         // Si uno coincide exactamente en fecha + montos y otros no, o si son de la misma sucursal duplicados
         const exactCandidate = candidates.find((c) => {
           const bDate = BranchDocumentClientService.normalizeIssueDate(c.issueDate);
+          const candidateOtherTaxes = BranchDocumentClientService.computeOtherTaxesAmount(
+            c.otherTaxesAmount !== undefined && c.otherTaxesAmount !== null
+              ? Number(c.otherTaxesAmount)
+              : undefined,
+            c.taxesBreakdown,
+          );
           return (
-            bDate === row.issueDate &&
+            this.isSameIssueMonth(row.issueDate, bDate) &&
             Math.abs(row.totalAmount - Number(c.totalAmount)) <= tolerance &&
             Math.abs(row.ivaAmount - Number(c.taxAmount)) <= tolerance &&
-            Math.abs(row.otherTaxesAmount - Number(c.otherTaxesAmount)) <= tolerance
+            Math.abs(row.otherTaxesAmount - candidateOtherTaxes) <= tolerance
           );
         });
 
@@ -230,7 +229,7 @@ export class RadianCrossCheckService {
           items.push({
             ...baseItem,
             reviewStatus: RadianReviewStatus.DUPLICATE_IN_BRANCHES,
-            radianStatus: RadianEventApplyStatus.SKIPPED_REVIEW_FAILED,
+            ...this.buildFailedValidationRadianFields(row.isCredit),
             reviewNotes: `Documento duplicado o ambiguo en sucursales (${branchNames}) sin coincidencia unívoca`,
           });
           continue;
@@ -258,11 +257,11 @@ export class RadianCrossCheckService {
       const mismatchFields: MismatchField[] = [];
       const notes: string[] = [];
 
-      // Validar Fecha Emisión exacta
-      if (!branchIssueDate || row.issueDate !== branchIssueDate) {
+      // Validar que coincida el mes (y año) de Fecha Emisión
+      if (!branchIssueDate || !this.isSameIssueMonth(row.issueDate, branchIssueDate)) {
         mismatchFields.push(MismatchField.ISSUE_DATE);
         notes.push(
-          `Fecha Emisión no coincide (Excel=${row.issueDate} vs Sucursal=${branchIssueDate || 'N/A'})`,
+          `Mes de Fecha Emisión no coincide (Excel=${row.issueDate} vs Sucursal=${branchIssueDate || 'N/A'})`,
         );
       }
 
@@ -282,18 +281,11 @@ export class RadianCrossCheckService {
         );
       }
 
-      // Validar Otros Impuestos con tolerancia de redondeo
+      // Validar Suma de Otros Impuestos (todos excepto IVA) con tolerancia de redondeo
       if (Math.abs(otherTaxesDiff) > tolerance) {
         mismatchFields.push(MismatchField.OTHER_TAXES);
-        const detailDiffs = this.getDifferingOtherTaxKeys(
-          row.taxesBreakdown,
-          branchDoc.taxesBreakdown,
-          tolerance,
-        );
         notes.push(
-          `Otros impuestos fuera de tolerancia (Excel=${row.otherTaxesAmount.toFixed(2)} vs Sucursal=${branchOtherTaxes.toFixed(2)}, Dif=${otherTaxesDiff.toFixed(2)})${
-            detailDiffs.length ? ` [${detailDiffs.join(', ')}]` : ''
-          }`,
+          `Otros impuestos (suma sin IVA) fuera de tolerancia (Excel=${row.otherTaxesAmount.toFixed(2)} vs Sucursal=${branchOtherTaxes.toFixed(2)}, Dif=${otherTaxesDiff.toFixed(2)})`,
         );
       }
 
@@ -317,7 +309,7 @@ export class RadianCrossCheckService {
           ...branchCrossFields,
           reviewStatus: RadianReviewStatus.DISCREPANCY,
           mismatchFields,
-          radianStatus: RadianEventApplyStatus.SKIPPED_REVIEW_FAILED,
+          ...this.buildFailedValidationRadianFields(row.isCredit),
           reviewNotes: notes.join('; '),
         });
         continue;
@@ -331,7 +323,7 @@ export class RadianCrossCheckService {
 
       const okNote = hasRoundingDiff
         ? `Aprobado dentro de tolerancia de redondeo (±${tolerance.toFixed(2)}): Dif Total=${amountDiff.toFixed(2)}, Dif IVA=${taxDiff.toFixed(2)}, Dif Otros Imp=${otherTaxesDiff.toFixed(2)}`
-        : 'Revisión aprobada: coincidencia exacta de Fecha Emisión, Total, IVA y Otros Impuestos';
+        : 'Revisión aprobada: coincidencia de Mes de Emisión, Total, IVA y Otros Impuestos';
 
       if (!row.isCredit) {
         items.push({

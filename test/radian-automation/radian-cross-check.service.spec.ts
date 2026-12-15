@@ -111,21 +111,34 @@ describe('RadianCrossCheckService', () => {
     const items = service.crossCheckRows('batch-1', 1, [row], [doc], 1.0);
 
     expect(items[0].reviewStatus).toBe(RadianReviewStatus.DISCREPANCY);
-    expect(items[0].radianStatus).toBe(RadianEventApplyStatus.SKIPPED_REVIEW_FAILED);
+    expect(items[0].radianStatus).toBe(RadianEventApplyStatus.PENDING);
+    expect(items[0].event030Status).toBe('PENDING');
+    expect(items[0].event032Status).toBe('SKIPPED');
+    expect(items[0].event033Status).toBe('SKIPPED');
     expect(items[0].mismatchFields).toEqual(
       expect.arrayContaining([MismatchField.TOTAL, MismatchField.OTHER_TAXES]),
     );
   });
 
-  it('should flag DISCREPANCY with ISSUE_DATE when issueDate differs even if amounts match', () => {
+  it('should approve MATCHED_OK when issueDate has same month and year even if day differs, and flag ISSUE_DATE when month or year differs', () => {
     const row = makeRow({ issueDate: '2026-11-18' });
-    const doc = makeBranchDoc({ issueDate: '2026-11-19' });
+    const sameMonthDoc = makeBranchDoc({ issueDate: '2026-11-25' });
 
-    const items = service.crossCheckRows('batch-1', 1, [row], [doc], 1.0);
+    const okItems = service.crossCheckRows('batch-1', 1, [row], [sameMonthDoc], 1.0);
+    expect(okItems[0].reviewStatus).toBe(RadianReviewStatus.MATCHED_OK);
+    expect(okItems[0].mismatchFields).toEqual([]);
+    expect(okItems[0].radianStatus).toBe(RadianEventApplyStatus.PENDING);
 
-    expect(items[0].reviewStatus).toBe(RadianReviewStatus.DISCREPANCY);
-    expect(items[0].mismatchFields).toEqual([MismatchField.ISSUE_DATE]);
-    expect(items[0].radianStatus).toBe(RadianEventApplyStatus.SKIPPED_REVIEW_FAILED);
+    const diffMonthDoc = makeBranchDoc({ issueDate: '2026-12-01' });
+    const diffMonthItems = service.crossCheckRows('batch-1', 1, [row], [diffMonthDoc], 1.0);
+    expect(diffMonthItems[0].reviewStatus).toBe(RadianReviewStatus.DISCREPANCY);
+    expect(diffMonthItems[0].mismatchFields).toEqual([MismatchField.ISSUE_DATE]);
+    expect(diffMonthItems[0].radianStatus).toBe(RadianEventApplyStatus.PENDING);
+
+    const diffYearDoc = makeBranchDoc({ issueDate: '2025-11-18' });
+    const diffYearItems = service.crossCheckRows('batch-1', 1, [row], [diffYearDoc], 1.0);
+    expect(diffYearItems[0].reviewStatus).toBe(RadianReviewStatus.DISCREPANCY);
+    expect(diffYearItems[0].mismatchFields).toEqual([MismatchField.ISSUE_DATE]);
   });
 
   it('should cross-check cash invoices (Forma de Pago = 1) as MATCHED_OK but mark SKIPPED_NOT_CREDIT', () => {
@@ -207,10 +220,116 @@ describe('RadianCrossCheckService', () => {
     expect(items).toHaveLength(2);
     expect(items[0].reviewStatus).toBe(RadianReviewStatus.INVALID_EXCEL_ROW);
     expect(items[0].mismatchFields).toEqual([MismatchField.FOLIO]);
-    expect(items[0].radianStatus).toBe(RadianEventApplyStatus.SKIPPED_REVIEW_FAILED);
+    expect(items[0].radianStatus).toBe(RadianEventApplyStatus.PENDING);
+    expect(items[0].event030Status).toBe('PENDING');
+    expect(items[0].event032Status).toBe('SKIPPED');
+    expect(items[0].event033Status).toBe('SKIPPED');
 
     expect(items[1].excelDocumentType).toBe('Nota de débito electrónica');
     expect(items[1].reviewStatus).toBe(RadianReviewStatus.SKIPPED_NON_INVOICE);
     expect(items[1].radianStatus).toBe(RadianEventApplyStatus.SKIPPED_NOT_INVOICE);
+  });
+
+  it('should compare non-IVA taxes strictly by their total sum while validating IVA independently', () => {
+    const rowMatchedSum = makeRow({
+      ivaAmount: 19000,
+      otherTaxesAmount: 10000,
+      taxesBreakdown: {
+        ica: 0,
+        ic: 0,
+        inc: 0,
+        timbre: 0,
+        incBolsas: 0,
+        inCarbono: 0,
+        inCombustibles: 0,
+        icDatos: 0,
+        icl: 0,
+        inpp: 5000,
+        ibua: 3000,
+        icui: 2000,
+      },
+      totalAmount: 129000,
+    });
+    const docMatchedSum = makeBranchDoc({
+      taxAmount: 19000,
+      otherTaxesAmount: undefined as any,
+      taxesBreakdown: { inc: 10000 },
+      totalAmount: 129000,
+    });
+
+    const okItems = service.crossCheckRows(
+      'batch-1',
+      1,
+      [rowMatchedSum],
+      [docMatchedSum],
+      1.0,
+    );
+    expect(okItems[0].reviewStatus).toBe(RadianReviewStatus.MATCHED_OK);
+    expect(okItems[0].otherTaxesDifference).toBe(0);
+
+    // Aunque IVA + Otros sume igual (19000 vs 15000+4000), IVA se valida independiente (y crédito fallido queda PENDING para 1er acuse)
+    const rowIvaMismatch = makeRow({
+      ivaAmount: 19000,
+      otherTaxesAmount: 0,
+      totalAmount: 119000,
+    });
+    const docIvaMismatch = makeBranchDoc({
+      taxAmount: 15000,
+      otherTaxesAmount: 4000,
+      taxesBreakdown: { inc: 4000 },
+      totalAmount: 119000,
+    });
+
+    const failItems = service.crossCheckRows(
+      'batch-1',
+      1,
+      [rowIvaMismatch],
+      [docIvaMismatch],
+      1.0,
+    );
+    expect(failItems[0].reviewStatus).toBe(RadianReviewStatus.DISCREPANCY);
+    expect(failItems[0].mismatchFields).toEqual([
+      MismatchField.IVA,
+      MismatchField.OTHER_TAXES,
+    ]);
+    expect(failItems[0].radianStatus).toBe(RadianEventApplyStatus.PENDING);
+    expect(failItems[0].event030Status).toBe('PENDING');
+    expect(failItems[0].event032Status).toBe('SKIPPED');
+    expect(failItems[0].event033Status).toBe('SKIPPED');
+    expect(failItems[0].reviewNotes).toContain('Otros impuestos (suma sin IVA) fuera de tolerancia');
+    expect(failItems[0].reviewNotes).not.toContain('[');
+  });
+
+  it('should mark failed-validation credit invoices as PENDING for 1st event (030) only and cash failures as SKIPPED_REVIEW_FAILED', () => {
+    const creditNotFound = makeRow({
+      folio: '8888',
+      documentNumber: 'FE8888',
+      normalizedNumber: 'FE8888',
+      isCredit: true,
+    });
+    const cashNotFound = makeRow({
+      folio: '8889',
+      documentNumber: 'FE8889',
+      normalizedNumber: 'FE8889',
+      paymentForm: '1',
+      isCredit: false,
+    });
+
+    const items = service.crossCheckRows(
+      'batch-1',
+      1,
+      [creditNotFound, cashNotFound],
+      [],
+      1.0,
+    );
+
+    expect(items[0].reviewStatus).toBe(RadianReviewStatus.NOT_FOUND_IN_BRANCHES);
+    expect(items[0].radianStatus).toBe(RadianEventApplyStatus.PENDING);
+    expect(items[0].event030Status).toBe('PENDING');
+    expect(items[0].event032Status).toBe('SKIPPED');
+    expect(items[0].event033Status).toBe('SKIPPED');
+
+    expect(items[1].reviewStatus).toBe(RadianReviewStatus.NOT_FOUND_IN_BRANCHES);
+    expect(items[1].radianStatus).toBe(RadianEventApplyStatus.SKIPPED_REVIEW_FAILED);
   });
 });

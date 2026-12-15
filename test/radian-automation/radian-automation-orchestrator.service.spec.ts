@@ -156,6 +156,14 @@ describe('RadianAutomationOrchestratorService', () => {
         overallStatus: 'APPLIED_ALL_3',
         responses: {},
       }),
+      applyFirstEventForCufe: jest.fn().mockResolvedValue({
+        event030: 'APPLIED',
+        event032: 'SKIPPED',
+        event033: 'SKIPPED',
+        isNotCredit: false,
+        overallStatus: 'APPLIED_030_ONLY',
+        responses: {},
+      }),
     } as any;
 
     const mailerService = {
@@ -251,6 +259,14 @@ describe('RadianAutomationOrchestratorService', () => {
       '901429119',
     );
 
+    // La factura de crédito con discrepancia disparó únicamente el 1er acuse (030)
+    expect(receivedDocumentService.applyFirstEventForCufe).toHaveBeenCalledTimes(1);
+    expect(receivedDocumentService.applyFirstEventForCufe).toHaveBeenCalledWith(
+      'cufe-bad-199',
+      userSnapshot,
+      '901429119',
+    );
+
     expect(mailerService.sendBatchReportEmail).toHaveBeenCalledTimes(1);
     expect(result.status).toBe(RadianBatchStatus.COMPLETED_WITH_ERRORS); // por fallo de Sucursal 2
     expect(result.totalMatchedOk).toBe(2);
@@ -317,6 +333,7 @@ describe('RadianAutomationOrchestratorService', () => {
     const receivedDocumentService = {
       findByCufe: jest.fn().mockResolvedValue(null),
       applyThreeEventsForCufe: jest.fn(),
+      applyFirstEventForCufe: jest.fn(),
     } as any;
 
     const mailerService = {
@@ -365,6 +382,7 @@ describe('RadianAutomationOrchestratorService', () => {
     const result = await orchestrator.processBatch('batch-dry-run', rows, userSnapshot);
 
     expect(receivedDocumentService.applyThreeEventsForCufe).not.toHaveBeenCalled();
+    expect(receivedDocumentService.applyFirstEventForCufe).not.toHaveBeenCalled();
     expect(mailerService.sendBatchReportEmail).not.toHaveBeenCalled();
     expect(result.emailSent).toBe(false);
     expect(result.status).toBe(RadianBatchStatus.COMPLETED);
@@ -446,6 +464,7 @@ describe('RadianAutomationOrchestratorService', () => {
     const receivedDocumentService = {
       findByCufe: jest.fn().mockResolvedValue(null),
       applyThreeEventsForCufe: jest.fn(),
+      applyFirstEventForCufe: jest.fn(),
     } as any;
 
     const mailerService = {

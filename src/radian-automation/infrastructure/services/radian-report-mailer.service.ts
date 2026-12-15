@@ -6,7 +6,10 @@ import { CompanyWithCertificateDto } from '@/company/presentation/dtos/company-w
 import { BranchDocument } from '../../domain/entities/branch-document.entity';
 import { RadianAutomationBatch } from '../../domain/entities/radian-automation-batch.entity';
 import { RadianReviewItem } from '../../domain/entities/radian-review-item.entity';
-import { RadianReviewStatus } from '../../domain/enums/radian-automation.enums';
+import {
+  RadianEventApplyStatus,
+  RadianReviewStatus,
+} from '../../domain/enums/radian-automation.enums';
 
 @Injectable()
 export class RadianReportMailerService {
@@ -31,6 +34,10 @@ export class RadianReportMailerService {
     ];
     summarySheet.getRow(1).font = { bold: true };
 
+    const totalApplied030Only = items.filter(
+      (i) => i.radianStatus === RadianEventApplyStatus.APPLIED_030_ONLY,
+    ).length;
+
     const summaryRows: Array<{ label: string; value: string | number }> = [
       { label: 'ID Lote', value: batch.id },
       { label: 'NIT Empresa', value: batch.companyNit },
@@ -49,6 +56,7 @@ export class RadianReportMailerService {
       { label: 'Elegibles Crédito (Forma Pago = 2)', value: batch.totalCreditEligible },
       { label: 'Contado Omitidas (Forma Pago = 1)', value: batch.totalNonCredit },
       { label: '3 Acuses RADIAN Aplicados', value: batch.totalEventsApplied },
+      { label: 'Solo 1er Acuse (030) Aplicado (Crédito con falla en validación)', value: totalApplied030Only },
       { label: 'Eventos RADIAN con Error', value: batch.totalEventsFailed },
     ];
     summaryRows.forEach((r) => summarySheet.addRow(r));
@@ -236,7 +244,10 @@ export class RadianReportMailerService {
     return Buffer.from(arrayBuffer);
   }
 
-  private buildHtmlBody(batch: RadianAutomationBatch): string {
+  private buildHtmlBody(
+    batch: RadianAutomationBatch,
+    totalApplied030Only = 0,
+  ): string {
     const branchesHtml = (batch.branchSyncSummary || [])
       .map(
         (b) => `
@@ -273,6 +284,7 @@ export class RadianReportMailerService {
           <tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">No encontradas en sucursales</td><td style="text-align:right;padding:6px 10px;border:1px solid #e5e7eb;">${batch.totalNotFound}</td></tr>
           <tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">Contado omitidas (sin envío de acuses)</td><td style="text-align:right;padding:6px 10px;border:1px solid #e5e7eb;">${batch.totalNonCredit}</td></tr>
           <tr style="background:#ecfdf5;"><td style="padding:6px 10px;border:1px solid #e5e7eb;"><strong>Facturas crédito con 3 acuses RADIAN aplicados</strong></td><td style="text-align:right;padding:6px 10px;border:1px solid #e5e7eb;"><strong>${batch.totalEventsApplied}</strong></td></tr>
+          <tr style="background:#eff6ff;"><td style="padding:6px 10px;border:1px solid #e5e7eb;"><strong>Solo 1er Acuse (030) aplicado (crédito con falla en validación)</strong></td><td style="text-align:right;padding:6px 10px;border:1px solid #e5e7eb;"><strong>${totalApplied030Only}</strong></td></tr>
           <tr style="background:#fef2f2;"><td style="padding:6px 10px;border:1px solid #e5e7eb;">Facturas con error al aplicar acuses</td><td style="text-align:right;padding:6px 10px;border:1px solid #e5e7eb;">${batch.totalEventsFailed}</td></tr>
         </table>
 
@@ -364,11 +376,15 @@ export class RadianReportMailerService {
         socketTimeout: 30000,
       });
 
+      const totalApplied030Only = items.filter(
+        (i) => i.radianStatus === RadianEventApplyStatus.APPLIED_030_ONLY,
+      ).length;
+
       await transporter.sendMail({
         from: `"${fromName}" <${fromAddress}>`,
         to: recipients,
         subject: `[RADIAN] Resultado Automatización - NIT ${batch.companyNit} (${batch.dateFrom} a ${batch.dateTo})`,
-        html: this.buildHtmlBody(batch),
+        html: this.buildHtmlBody(batch, totalApplied030Only),
         attachments: [
           {
             filename: `radian-resultado-${batch.companyNit}-${batch.id.slice(0, 8)}.xlsx`,

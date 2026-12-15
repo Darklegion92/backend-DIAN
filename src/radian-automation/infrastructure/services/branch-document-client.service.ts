@@ -166,12 +166,6 @@ export class BranchDocumentClientService {
     otherTaxesAmount?: number,
     taxesBreakdown?: Partial<TaxesBreakdown> | null,
   ): number {
-    if (otherTaxesAmount !== undefined && otherTaxesAmount !== null && !Number.isNaN(Number(otherTaxesAmount))) {
-      return Number(Number(otherTaxesAmount).toFixed(2));
-    }
-    if (!taxesBreakdown) {
-      return 0;
-    }
     const keys: Array<keyof TaxesBreakdown> = [
       'ica',
       'ic',
@@ -186,8 +180,27 @@ export class BranchDocumentClientService {
       'ibua',
       'icui',
     ];
-    const sum = keys.reduce((acc, k) => acc + (Number(taxesBreakdown[k]) || 0), 0);
-    return Number(sum.toFixed(2));
+    const breakdownSum = taxesBreakdown
+      ? Number(
+          keys
+            .reduce((acc, k) => acc + (Number(taxesBreakdown[k]) || 0), 0)
+            .toFixed(2),
+        )
+      : 0;
+
+    if (
+      otherTaxesAmount !== undefined &&
+      otherTaxesAmount !== null &&
+      !Number.isNaN(Number(otherTaxesAmount))
+    ) {
+      const explicit = Number(Number(otherTaxesAmount).toFixed(2));
+      if (explicit === 0 && breakdownSum > 0) {
+        return breakdownSum;
+      }
+      return explicit;
+    }
+
+    return breakdownSum;
   }
 
   static normalizeIssueDate(raw?: string | null): string | null {

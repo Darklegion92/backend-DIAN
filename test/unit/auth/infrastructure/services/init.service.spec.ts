@@ -169,4 +169,29 @@ describe('InitService', () => {
     );
     expect(modifyCall).toBeDefined();
   });
+
+  it('updates radian_review_items.radian_status ENUM when APPLIED_030_ONLY is missing', async () => {
+    dataSourceMock.query.mockImplementation(async (sql: string) => {
+      if (
+        typeof sql === 'string' &&
+        sql.includes('SELECT COLUMN_TYPE AS columnType')
+      ) {
+        return [{ columnType: "enum('PENDING','APPLIED_ALL_3','FAILED')" }];
+      }
+      if (typeof sql === 'string' && sql.includes('FROM information_schema.COLUMNS')) {
+        return [{ count: 1 }];
+      }
+      return [];
+    });
+
+    await service.onModuleInit();
+
+    const enumAlterCall = dataSourceMock.query.mock.calls.find(
+      ([sql]) =>
+        typeof sql === 'string' &&
+        sql.includes('MODIFY COLUMN `radian_status` ENUM(') &&
+        sql.includes("'APPLIED_030_ONLY'"),
+    );
+    expect(enumAlterCall).toBeDefined();
+  });
 });

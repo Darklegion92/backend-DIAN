@@ -188,7 +188,7 @@ export class InitService implements OnModuleInit {
             \`review_status\` enum('MATCHED_OK','DISCREPANCY','NOT_FOUND_IN_BRANCHES','DUPLICATE_IN_BRANCHES','SKIPPED_NON_INVOICE','SKIPPED_NOT_RECEIVED','INVALID_EXCEL_ROW') NOT NULL,
             \`mismatch_fields\` json NULL,
             \`review_notes\` text NULL,
-            \`radian_status\` enum('PENDING','SKIPPED_NOT_INVOICE','SKIPPED_NOT_RECEIVED','SKIPPED_REVIEW_FAILED','SKIPPED_NOT_CREDIT','SKIPPED_NO_CUFE','SKIPPED_ALREADY_ACCEPTED','SKIPPED_DRY_RUN','APPLIED_ALL_3','PARTIAL_ERROR','FAILED') NOT NULL DEFAULT 'PENDING',
+            \`radian_status\` enum('PENDING','SKIPPED_NOT_INVOICE','SKIPPED_NOT_RECEIVED','SKIPPED_REVIEW_FAILED','SKIPPED_NOT_CREDIT','SKIPPED_NO_CUFE','SKIPPED_ALREADY_ACCEPTED','SKIPPED_DRY_RUN','APPLIED_030_ONLY','APPLIED_ALL_3','PARTIAL_ERROR','FAILED') NOT NULL DEFAULT 'PENDING',
             \`event_030_status\` varchar(30) NULL,
             \`event_032_status\` varchar(30) NULL,
             \`event_033_status\` varchar(30) NULL,
@@ -304,6 +304,41 @@ export class InitService implements OnModuleInit {
     } catch (error: any) {
       this.logger.error(
         '❌ Error ampliando longitud de company_branches.company_code:',
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+
+    // Asegurar valor 'APPLIED_030_ONLY' en el ENUM radian_review_items.radian_status
+    try {
+      const enumRows = await this.dataSource.query(
+        `
+          SELECT COLUMN_TYPE AS columnType
+          FROM information_schema.COLUMNS
+          WHERE TABLE_SCHEMA = DATABASE()
+            AND TABLE_NAME = 'radian_review_items'
+            AND COLUMN_NAME = 'radian_status'
+        `,
+      );
+      const columnType = String(enumRows?.[0]?.columnType ?? '');
+      if (columnType && !columnType.includes("'APPLIED_030_ONLY'")) {
+        this.logger.warn(
+          "Actualizando ENUM radian_review_items.radian_status para incluir 'APPLIED_030_ONLY'...",
+        );
+        await this.dataSource.query(`
+          ALTER TABLE \`radian_review_items\`
+          MODIFY COLUMN \`radian_status\` ENUM(
+            'PENDING','SKIPPED_NOT_INVOICE','SKIPPED_NOT_RECEIVED','SKIPPED_REVIEW_FAILED',
+            'SKIPPED_NOT_CREDIT','SKIPPED_NO_CUFE','SKIPPED_ALREADY_ACCEPTED','SKIPPED_DRY_RUN',
+            'APPLIED_030_ONLY','APPLIED_ALL_3','PARTIAL_ERROR','FAILED'
+          ) NOT NULL DEFAULT 'PENDING'
+        `);
+        this.logger.warn(
+          "✅ ENUM radian_review_items.radian_status actualizado con 'APPLIED_030_ONLY'",
+        );
+      }
+    } catch (error: any) {
+      this.logger.error(
+        '❌ Error actualizando ENUM radian_review_items.radian_status:',
         error instanceof Error ? error.message : String(error),
       );
     }

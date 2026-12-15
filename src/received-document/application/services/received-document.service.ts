@@ -68,7 +68,7 @@ export interface ThreeEventsApplyResult {
     event032: SingleRadianEventStatus;
     event033: SingleRadianEventStatus;
     isNotCredit: boolean;
-    overallStatus: 'APPLIED_ALL_3' | 'SKIPPED_NOT_CREDIT' | 'PARTIAL_ERROR' | 'FAILED';
+    overallStatus: 'APPLIED_ALL_3' | 'APPLIED_030_ONLY' | 'SKIPPED_NOT_CREDIT' | 'PARTIAL_ERROR' | 'FAILED';
     responses: {
         event030?: ResponseEventDian;
         event032?: ResponseEventDian;
@@ -340,6 +340,40 @@ export class ReceivedDocumentService {
         >,
         document_company: string,
     ): Promise<ThreeEventsApplyResult> {
+        return this.applyEventsForCufe(cufe, user, document_company, false);
+    }
+
+    /**
+     * Aplica únicamente el 1er acuse RADIAN (1=030 Acuse de recibo) para un CUFE
+     */
+    async applyFirstEventForCufe(
+        cufe: string,
+        user: Pick<
+            User,
+            | 'document_person_responsible'
+            | 'first_name_person_responsible'
+            | 'last_name_person_responsible'
+            | 'organization_department_person_responsible'
+            | 'job_title_person_responsible'
+        >,
+        document_company: string,
+    ): Promise<ThreeEventsApplyResult> {
+        return this.applyEventsForCufe(cufe, user, document_company, true);
+    }
+
+    private async applyEventsForCufe(
+        cufe: string,
+        user: Pick<
+            User,
+            | 'document_person_responsible'
+            | 'first_name_person_responsible'
+            | 'last_name_person_responsible'
+            | 'organization_department_person_responsible'
+            | 'job_title_person_responsible'
+        >,
+        document_company: string,
+        onlyFirstEvent: boolean,
+    ): Promise<ThreeEventsApplyResult> {
         const company = await this.companyService.getCompanyByNit(document_company);
 
         if (!company || !company.tokenDian) {
@@ -351,8 +385,8 @@ export class ReceivedDocumentService {
 
         const result: ThreeEventsApplyResult = {
             event030: 'PENDING',
-            event032: 'PENDING',
-            event033: 'PENDING',
+            event032: onlyFirstEvent ? 'SKIPPED' : 'PENDING',
+            event033: onlyFirstEvent ? 'SKIPPED' : 'PENDING',
             isNotCredit: false,
             overallStatus: 'FAILED',
             responses: {},
@@ -361,11 +395,13 @@ export class ReceivedDocumentService {
         const steps: Array<{
             eventId: '1' | '3' | '4';
             key: 'event030' | 'event032' | 'event033';
-        }> = [
-            { eventId: '1', key: 'event030' },
-            { eventId: '3', key: 'event032' },
-            { eventId: '4', key: 'event033' },
-        ];
+        }> = onlyFirstEvent
+            ? [{ eventId: '1', key: 'event030' }]
+            : [
+                  { eventId: '1', key: 'event030' },
+                  { eventId: '3', key: 'event032' },
+                  { eventId: '4', key: 'event033' },
+              ];
 
         let anyApplied = false;
 
@@ -427,7 +463,7 @@ export class ReceivedDocumentService {
             }
         }
 
-        result.overallStatus = 'APPLIED_ALL_3';
+        result.overallStatus = onlyFirstEvent ? 'APPLIED_030_ONLY' : 'APPLIED_ALL_3';
         return result;
     }
 
