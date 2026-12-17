@@ -57,7 +57,7 @@ export class ProcessInvoiceUseCase implements DocumentProcessorPort {
 
 
       if (dianResponse?.ResponseDian?.Envelope?.Body?.SendBillSyncResponse?.SendBillSyncResult?.IsValid === 'true') {
-        const pdfDocument = await this.generateInvoicePdf(dto.nit, dianResponse.urlinvoicepdf, `${transformedData.prefix}${transformedData.number}.pdf`);
+        const pdfDocument = await this.generateInvoicePdf(dto.nit, dianResponse.urlinvoicepdf, `${transformedData.prefix}${transformedData.number}.pdf`, company.tokenDian);
         return {
           success: true,
           message: 'Factura electrónica procesada correctamente',
@@ -455,19 +455,25 @@ export class ProcessInvoiceUseCase implements DocumentProcessorPort {
    * @param companyDocument - Documento de la empresa
    * @returns PDF en base64
    */
-  private async generateInvoicePdf(companyDocument: string, urlinvoicepd: string, name: string): Promise<string> {
+  private async generateInvoicePdf(companyDocument: string, urlinvoicepd: string, name: string, token?: string): Promise<string> {
     try {
       const documentName = this.generateDataService.buildDocumentName('invoice', urlinvoicepd, name);
-      const pdfUrl = `${this.externalApiUrl}/invoice/${companyDocument}/${documentName}`;
+      const baseExternalUrl = this.externalApiUrl.replace(/\/ubl2\.1\/?$/, '');
+      const pdfUrl = `${baseExternalUrl}/invoice/${companyDocument}/${documentName}`;
 
       this.logger.debug('Solicitando PDF desde:', pdfUrl);
 
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json; utf-8',
+        'Accept': 'application/json',
+      };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+
       const response = await firstValueFrom(
         this.httpService.get(pdfUrl, {
-          headers: {
-            'Content-Type': 'application/json; utf-8',
-            'Accept': 'application/json',
-          },
+          headers,
           responseType: 'arraybuffer', // Para recibir datos binarios
           timeout: 30000,
         }),
