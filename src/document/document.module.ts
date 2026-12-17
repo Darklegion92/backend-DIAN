@@ -13,6 +13,7 @@ import { CompaniesModule } from '@/company/companies.module';
 import { DocumentController } from './presentation/controllers/document.controller';
 import { DocumentService } from './infrastructure/services/document.service';
 import { AttachedDocumentXmlGeneratorService } from './infrastructure/services/attached-document-xml-generator.service';
+import { ApidianStorageCleanupService } from './infrastructure/services/apidian-storage-cleanup.service';
 import { Document } from './domain/entities/document.entity';
 import { DocumentRepository } from '@/invoice/infrastructure/repositories/document.repository';
 
@@ -20,6 +21,10 @@ import { DocumentRepository } from '@/invoice/infrastructure/repositories/docume
 import { DocumentProcessorFactory } from './application/services/document-processor.factory';
 import { DocumentProcessorRegistryService } from './application/services/document-processor-registry.service';
 import { MailProcessor } from './infrastructure/queue/mail.processor';
+import {
+  STORAGE_CLEANUP_QUEUE,
+  StorageCleanupProcessor,
+} from './infrastructure/queue/storage-cleanup.processor';
 
 @Module({
   imports: [
@@ -27,9 +32,14 @@ import { MailProcessor } from './infrastructure/queue/mail.processor';
     CommonModule,
     CatalogModule,
     TypeOrmModule.forFeature([Document]),
-    BullModule.registerQueue({
-      name: 'mails_queue',
-    }),
+    BullModule.registerQueue(
+      {
+        name: 'mails_queue',
+      },
+      {
+        name: STORAGE_CLEANUP_QUEUE,
+      },
+    ),
     
     // Importar módulos que contienen los casos de uso específicos
     // Usar forwardRef() solo para InvoiceModule que tiene dependencia circular
@@ -42,6 +52,7 @@ import { MailProcessor } from './infrastructure/queue/mail.processor';
   providers: [
     DocumentService,
     AttachedDocumentXmlGeneratorService,
+    ApidianStorageCleanupService,
     DocumentRepository,
     
     
@@ -49,11 +60,13 @@ import { MailProcessor } from './infrastructure/queue/mail.processor';
     DocumentProcessorFactory,
     DocumentProcessorRegistryService,
     
-    MailProcessor
+    MailProcessor,
+    StorageCleanupProcessor
   ],
   exports: [
     DocumentService,
     AttachedDocumentXmlGeneratorService,
+    ApidianStorageCleanupService,
     DocumentRepository,
     DocumentProcessorFactory
   ]

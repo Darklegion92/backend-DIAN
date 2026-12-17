@@ -12,6 +12,7 @@ import {
   ParseIntPipe,
   Res,
   NotFoundException,
+  ForbiddenException,
   UsePipes,
   ValidationPipe
 } from '@nestjs/common';
@@ -20,6 +21,10 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody
 import { Response } from 'express';
 import { CacheInterceptor } from '@nestjs/cache-manager';
 import { JwtAuthGuard } from '@/auth/presentation/guards/jwt-auth.guard';
+import { CurrentUser } from '@/auth/presentation/decorators/current-user.decorator';
+import { User } from '@/auth/domain/entities/user.entity';
+import { Role } from '@/auth/domain/enums/role.enum';
+import { ApidianStorageCleanupService } from '@/document/infrastructure/services/apidian-storage-cleanup.service';
 import { VersionResponseDto } from '../dtos/version-response.dto';
 import { AppVersionService } from '../../application/services/app-version.service';
 import { CreateVersionDto } from '../../application/dtos/create-version.dto';
@@ -31,7 +36,10 @@ import * as fs from 'fs';
 @ApiBearerAuth()
 @Controller('system')
 export class SystemController {
-  constructor(private readonly appVersionService: AppVersionService) { }
+  constructor(
+    private readonly appVersionService: AppVersionService,
+    private readonly apidianStorageCleanupService: ApidianStorageCleanupService,
+  ) { }
 
   @Get('version')
   @UseInterceptors(CacheInterceptor)
@@ -196,4 +204,52 @@ export class SystemController {
     const fileStream = fs.createReadStream(appVersion.filePath);
     fileStream.pipe(res);
   }
-} 
+
+  @Get('storage-cleanup/status')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary: 'Consultar estado de limpieza de almacenamiento APIDIAN',
+    description: 'Retorna la configuración activa y el último reporte de limpieza diaria de archivos xml, zip y pdf (solo ADMIN)',
+  })
+  async getStorageCleanupStatus(@CurrentUser() currentUser: User) {
+    if (currentUser?.role !== Role.ADMIN) {
+      throw new ForbiddenException(
+        'Solo los administradores pueden consultar la limpieza de almacenamiento',
+      );
+    }
+
+    return {
+      success: true,
+      statusCode: 200,
+      data: this.apidianStorageCleanupService.getStatus(),
+    };
+  }
+
+  @Post('storage-cleanup/run')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary: 'Ejecutar manualmente la limpieza de almacenamiento APIDIAN',
+    description: 'Elimina (o simula con dryRun=true) archivos xml, zip y pdf anteriores a la retención configurada (solo ADMIN)',
+  })
+  async runStorageCleanup(
+    @CurrentUser() currentUser: User,
+    @Body() body?: { dryRun?: boolean; retentionDays?: number },
+  ) {
+    if (currentUser?.role !== Role.ADMIN) {
+      throw new ForbiddenException(
+        'Solo los administradores pueden ejecutar la limpieza de almacenamiento',
+      );
+    }
+
+    const report = await this.apidianStorageCleanupService.runCleanup({
+      dryRun: body?.dryRun,
+      retentionDays: body?.retentionDays,
+    });
+
+    return {
+      success: true,
+      statusCode: 200,
+      data: report,
+    };
+  }
+}

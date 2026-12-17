@@ -10,6 +10,9 @@ services:
       - .env
     volumes:
       - /root/apidian/storage/app/public:/root/apidian/storage/app/public
+      - /root/apidian/storage/app/xml:/root/apidian/storage/app/xml
+      - /root/apidian/storage/app/zip:/root/apidian/storage/app/zip
+      - /root/apidian/storage/received:/root/apidian/storage/received
     environment:
       - VIRTUAL_HOST=betel-api.tecnologiaydesarrollo.net
       - LETSENCRYPT_HOST=betel-api.tecnologiaydesarrollo.net
