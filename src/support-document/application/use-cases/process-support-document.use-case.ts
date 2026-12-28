@@ -394,7 +394,10 @@ export class ProcessSupportDocumentUseCase implements DocumentProcessorPort {
       const allowanceCharges: AllowanceChargeDto[] = [];
       let freeOfChargeIndicator = false;
       let referencePriceId: number | undefined;
-      let lineBaseQuantity = 1;
+      let lineBaseQuantity =
+        invoicedQuantity > 0
+          ? invoicedQuantity
+          : (this.parseNumeric(dataLine[2]) ?? 1);
 
       if (dataLine[45] === 'DESCUENTO ITEM') {
         const discountId = await this.databaseUtils.findIdByCode(

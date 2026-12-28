@@ -236,7 +236,7 @@ describe('ProcessSupportDocumentUseCase', () => {
         code: 'SERV-01',
         type_item_identification_id: 4,
         price_amount: 50000,
-        base_quantity: 1,
+        base_quantity: 2,
         free_of_charge_indicator: false,
         type_generation_transmition_id: 1,
         start_date: '2026-12-23',
@@ -335,7 +335,7 @@ describe('ProcessSupportDocumentUseCase', () => {
       code: 'PROD-02',
       type_item_identification_id: 4,
       price_amount: Number((31000 / 3).toFixed(2)),
-      base_quantity: 1,
+      base_quantity: 3,
       free_of_charge_indicator: false,
       type_generation_transmition_id: 1,
       start_date: '2026-12-28',
@@ -516,12 +516,15 @@ describe('ProcessSupportDocumentUseCase', () => {
       invoiced_quantity: 47.6,
       price_amount: 17800,
       line_extension_amount: 847280,
-      base_quantity: 1,
+      base_quantity: 47.6,
       type_generation_transmition_id: 1,
       start_date: '2026-12-23',
     });
+    expect(payload.invoice_lines[0].base_quantity).toBe(
+      payload.invoice_lines[0].invoiced_quantity,
+    );
     expect(
-      payload.invoice_lines[0].invoiced_quantity *
+      payload.invoice_lines[0].base_quantity *
         payload.invoice_lines[0].price_amount,
     ).toBeCloseTo(payload.invoice_lines[0].line_extension_amount, 2);
 
@@ -531,12 +534,15 @@ describe('ProcessSupportDocumentUseCase', () => {
       invoiced_quantity: 6.6,
       price_amount: 12500,
       line_extension_amount: 82500,
-      base_quantity: 1,
+      base_quantity: 6.6,
       type_generation_transmition_id: 1,
       start_date: '2026-12-23',
     });
+    expect(payload.invoice_lines[1].base_quantity).toBe(
+      payload.invoice_lines[1].invoiced_quantity,
+    );
     expect(
-      payload.invoice_lines[1].invoiced_quantity *
+      payload.invoice_lines[1].base_quantity *
         payload.invoice_lines[1].price_amount,
     ).toBeCloseTo(payload.invoice_lines[1].line_extension_amount, 2);
   });
