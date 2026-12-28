@@ -24,6 +24,7 @@ import {
 export class InvoiceService {
   private readonly logger = new Logger(InvoiceService.name);
   private readonly externalApiUrl: string;
+  private readonly externalApiTimeoutMs: number;
 
   private withHoldingTaxTotal: TaxTotalData[] = [];
 
@@ -38,6 +39,13 @@ export class InvoiceService {
     if (!this.externalApiUrl) {
       throw new Error('EXTERNAL_SERVER_URL no está configurada en las variables de entorno');
     }
+    const configuredTimeout = Number(
+      this.configService.get<string>('EXTERNAL_SERVER_TIMEOUT_MS'),
+    );
+    this.externalApiTimeoutMs =
+      Number.isFinite(configuredTimeout) && configuredTimeout > 0
+        ? configuredTimeout
+        : 120000;
   }
 
   /**
@@ -64,7 +72,7 @@ export class InvoiceService {
               'Content-Type': 'application/json',
               'Authorization': `Bearer ${token}`,
             },
-            timeout: 60000,
+            timeout: this.externalApiTimeoutMs,
           },
         ),
       );
@@ -140,11 +148,15 @@ export class InvoiceService {
           },
           HttpStatus.SERVICE_UNAVAILABLE
         );
-      } else if (error.code === 'ETIMEDOUT') {
+      } else if (
+        error.code === 'ETIMEDOUT' ||
+        error.code === 'ECONNABORTED' ||
+        (typeof error.message === 'string' && error.message.toLowerCase().includes('timeout'))
+      ) {
         throw new HttpException(
           {
             message: 'Timeout de conexión al servicio externo',
-            details: 'El servicio externo no respondió en el tiempo esperado'
+            details: error.message || 'El servicio externo no respondió en el tiempo esperado'
           },
           HttpStatus.REQUEST_TIMEOUT
         );

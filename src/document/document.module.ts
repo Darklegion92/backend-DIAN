@@ -14,6 +14,7 @@ import { DocumentController } from './presentation/controllers/document.controll
 import { DocumentService } from './infrastructure/services/document.service';
 import { AttachedDocumentXmlGeneratorService } from './infrastructure/services/attached-document-xml-generator.service';
 import { ApidianStorageCleanupService } from './infrastructure/services/apidian-storage-cleanup.service';
+import { DocumentSendLockService } from './infrastructure/services/document-send-lock.service';
 import { Document } from './domain/entities/document.entity';
 import { DocumentRepository } from '@/invoice/infrastructure/repositories/document.repository';
 
@@ -53,6 +54,7 @@ import {
     DocumentService,
     AttachedDocumentXmlGeneratorService,
     ApidianStorageCleanupService,
+    DocumentSendLockService,
     DocumentRepository,
     
     
@@ -67,6 +69,7 @@ import {
     DocumentService,
     AttachedDocumentXmlGeneratorService,
     ApidianStorageCleanupService,
+    DocumentSendLockService,
     DocumentRepository,
     DocumentProcessorFactory
   ]

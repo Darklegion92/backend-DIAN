@@ -179,11 +179,15 @@ export class ProcessSupportDocumentUseCase implements DocumentProcessorPort {
           },
           HttpStatus.SERVICE_UNAVAILABLE
         );
-      } else if (error.code === 'ETIMEDOUT') {
+      } else if (
+        error.code === 'ETIMEDOUT' ||
+        error.code === 'ECONNABORTED' ||
+        (typeof error.message === 'string' && error.message.toLowerCase().includes('timeout'))
+      ) {
         throw new HttpException(
           {
             message: 'Timeout de conexión al servicio externo',
-            details: 'El servicio externo no respondió en el tiempo esperado'
+            details: error.message || 'El servicio externo no respondió en el tiempo esperado'
           },
           HttpStatus.REQUEST_TIMEOUT
         );

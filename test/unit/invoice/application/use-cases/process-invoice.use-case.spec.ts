@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { HttpService } from '@nestjs/axios';
+import { throwError, of } from 'rxjs';
 import { ProcessInvoiceUseCase } from '@/invoice/application/use-cases/process-invoice.use-case';
 import { GenerateDataService } from '@/common/infrastructure/services/generate-data.service';
 import { DatabaseUtilsService } from '@/common/infrastructure/services/database-utils.service';
@@ -184,5 +185,93 @@ describe('ProcessInvoiceUseCase', () => {
 
     expect(result.success).toBe(false);
     expect(result.message).toBe('Regla FAK24, Regla FAK25');
+  });
+
+  it('clasifica ECONNABORTED como HTTP 408 Timeout de conexión y usa timeout por defecto 120000ms', async () => {
+    const postMock = jest.fn().mockReturnValue(
+      throwError(() => ({
+        code: 'ECONNABORTED',
+        message: 'timeout of 120000ms exceeded',
+      })),
+    );
+    const httpService = { post: postMock } as unknown as HttpService;
+    const configService = {
+      get: jest.fn((key: string) =>
+        key === 'EXTERNAL_SERVER_URL'
+          ? 'http://apidian.local/api/ubl2.1'
+          : undefined,
+      ),
+    } as unknown as ConfigService;
+
+    const localUseCase = new ProcessInvoiceUseCase(
+      {
+        formatDateAndTime: jest.fn().mockReturnValue('2026-12-28 10:00:00'),
+      } as unknown as GenerateDataService,
+      {} as unknown as DatabaseUtilsService,
+      configService,
+      httpService,
+      companyService as unknown as CompanyService,
+    );
+
+    await expect(
+      localUseCase.sendInvoiceToDian(mockTransformedData as any, 'test-token'),
+    ).rejects.toMatchObject({
+      status: HttpStatus.REQUEST_TIMEOUT,
+    });
+
+    expect(postMock).toHaveBeenCalledWith(
+      'http://apidian.local/api/ubl2.1/invoice',
+      mockTransformedData,
+      expect.objectContaining({ timeout: 120000 }),
+    );
+
+    jest
+      .spyOn(localUseCase as any, 'transformInvoiceData')
+      .mockResolvedValue(mockTransformedData);
+
+    const result = await localUseCase.process(baseDto);
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('Timeout de conexión al servicio externo');
+    expect(result.message).toContain('timeout of 120000ms exceeded');
+    expect(result.message).not.toContain(
+      'Error desconocido al comunicarse con el servicio externo',
+    );
+  });
+
+  it('permite sobreescribir el timeout mediante EXTERNAL_SERVER_TIMEOUT_MS', async () => {
+    const postMock = jest.fn().mockReturnValue(of({ data: {} }));
+    const httpService = { post: postMock } as unknown as HttpService;
+    const configService = {
+      get: jest.fn((key: string) => {
+        if (key === 'EXTERNAL_SERVER_URL') {
+          return 'http://apidian.local/api/ubl2.1';
+        }
+        if (key === 'EXTERNAL_SERVER_TIMEOUT_MS') {
+          return '180000';
+        }
+        return undefined;
+      }),
+    } as unknown as ConfigService;
+
+    const localUseCase = new ProcessInvoiceUseCase(
+      {
+        formatDateAndTime: jest.fn().mockReturnValue('2026-12-28 10:00:00'),
+      } as unknown as GenerateDataService,
+      {} as unknown as DatabaseUtilsService,
+      configService,
+      httpService,
+      companyService as unknown as CompanyService,
+    );
+
+    await localUseCase.sendInvoiceToDian(
+      mockTransformedData as any,
+      'test-token',
+    );
+
+    expect(postMock).toHaveBeenCalledWith(
+      'http://apidian.local/api/ubl2.1/invoice',
+      mockTransformedData,
+      expect.objectContaining({ timeout: 180000 }),
+    );
   });
 });

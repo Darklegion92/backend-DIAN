@@ -18,6 +18,7 @@ import { CompanyService } from '@/company/application/services/company.service';
 import { GenerateDataService } from '@/common/infrastructure/services/generate-data.service';
 import { CreditNoteXmlGeneratorService } from '@/credit-note/infrastructure/services/credit-note-xml-generator.service';
 import { AttachedDocumentXmlGeneratorService } from './attached-document-xml-generator.service';
+import { DocumentSendLockService } from './document-send-lock.service';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 
@@ -34,6 +35,7 @@ export class DocumentService {
     private readonly generateDataService: GenerateDataService,
     private readonly creditNoteXmlGeneratorService: CreditNoteXmlGeneratorService,
     private readonly attachedDocumentXmlGeneratorService: AttachedDocumentXmlGeneratorService,
+    private readonly documentSendLockService: DocumentSendLockService,
   ) {}
 
   /**
@@ -196,6 +198,33 @@ export class DocumentService {
   async sendDocumentElectronic(
     sendDocumentElectronicDto: SendDocumentElectronicDto,
   ): Promise<SendDocumentElectronicResponse> {
+    const prefix = this.documentSendLockService.extractPrefixFromHeader(
+      sendDocumentElectronicDto.header,
+    );
+    const lock = await this.documentSendLockService.acquire({
+      nit: sendDocumentElectronicDto.nit,
+      typeDocumentId: sendDocumentElectronicDto.typeDocumentId,
+      prefix,
+      number: String(sendDocumentElectronicDto.number),
+      resolutionNumber: sendDocumentElectronicDto.resolutionNumber,
+    });
+
+    if (!lock.acquired) {
+      const docIdentifier = `${prefix}${sendDocumentElectronicDto.number}`;
+      this.logger.warn(
+        `Solicitud duplicada en vuelo bloqueada (${lock.backend}): ${lock.key}`,
+      );
+      return {
+        success: false,
+        message: `El documento ${docIdentifier} está siendo procesado actualmente por otra solicitud. Por favor, inténtelo nuevamente en unos momentos.`,
+        data: {
+          cufe: '',
+          date: '',
+          document: '',
+        },
+      };
+    }
+
     try {
       const documentType = sendDocumentElectronicDto.typeDocumentId;
       const documentTypeLabel =
@@ -244,6 +273,8 @@ export class DocumentService {
         },
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
+    } finally {
+      await this.documentSendLockService.release(lock);
     }
   }
 

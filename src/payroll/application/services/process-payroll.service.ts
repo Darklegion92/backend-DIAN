@@ -63,6 +63,7 @@ import { PayrollResponseDto } from '@/payroll/domain/interfaces/payroll-response
 export class ProcessPayrollService {
   private readonly logger = new Logger(ProcessPayrollService.name);
   private readonly externalApiUrl: string;
+  private readonly externalApiTimeoutMs: number;
 
   private memoryCache = new Map<string, any>();
   private getCacheKey(entityName: string, identifier: string): string {
@@ -90,6 +91,13 @@ export class ProcessPayrollService {
     if (!this.externalApiUrl) {
       throw new Error('EXTERNAL_SERVER_URL no está configurada en las variables de entorno');
     }
+    const configuredTimeout = Number(
+      this.configService.get<string>('EXTERNAL_SERVER_TIMEOUT_MS'),
+    );
+    this.externalApiTimeoutMs =
+      Number.isFinite(configuredTimeout) && configuredTimeout > 0
+        ? configuredTimeout
+        : 120000;
   }
 
   /**
@@ -601,7 +609,7 @@ export class ProcessPayrollService {
               'Content-Type': 'application/json',
               'Authorization': `Bearer ${token}`,
             },
-            timeout: 60000,
+            timeout: this.externalApiTimeoutMs,
           },
         ),
       );
@@ -677,11 +685,15 @@ export class ProcessPayrollService {
           },
           HttpStatus.SERVICE_UNAVAILABLE
         );
-      } else if (error.code === 'ETIMEDOUT') {
+      } else if (
+        error.code === 'ETIMEDOUT' ||
+        error.code === 'ECONNABORTED' ||
+        (typeof error.message === 'string' && error.message.toLowerCase().includes('timeout'))
+      ) {
         throw new HttpException(
           {
             message: 'Timeout de conexión al servicio externo',
-            details: 'El servicio externo no respondió en el tiempo esperado'
+            details: error.message || 'El servicio externo no respondió en el tiempo esperado'
           },
           HttpStatus.REQUEST_TIMEOUT
         );
