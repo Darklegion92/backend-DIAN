@@ -45,8 +45,10 @@ describe('ProcessSupportDocumentUseCase', () => {
     7: 'SERV-01',
     9: 'Servicio de mantenimiento',
     11: '999',
-    26: '50000',
+    26: '100000',
     27: '100000',
+    28: '50000',
+    41: '1',
     44: '100000',
     45: '01',
     47: '19',
@@ -234,7 +236,7 @@ describe('ProcessSupportDocumentUseCase', () => {
         code: 'SERV-01',
         type_item_identification_id: 4,
         price_amount: 50000,
-        base_quantity: 2,
+        base_quantity: 1,
         free_of_charge_indicator: false,
         type_generation_transmition_id: 1,
         start_date: '2026-12-23',
@@ -277,8 +279,9 @@ describe('ProcessSupportDocumentUseCase', () => {
       7: 'PROD-02',
       9: 'Insumo exento',
       11: '999',
-      26: '',
+      26: '31000',
       27: '31000',
+      28: '',
       45: '',
     });
 
@@ -331,8 +334,8 @@ describe('ProcessSupportDocumentUseCase', () => {
       description: 'Insumo exento',
       code: 'PROD-02',
       type_item_identification_id: 4,
-      price_amount: Number((31000 / 3).toFixed(6)),
-      base_quantity: 3,
+      price_amount: Number((31000 / 3).toFixed(2)),
+      base_quantity: 1,
       free_of_charge_indicator: false,
       type_generation_transmition_id: 1,
       start_date: '2026-12-28',
@@ -457,6 +460,85 @@ describe('ProcessSupportDocumentUseCase', () => {
       'Timeout de conexión al servicio externo',
     );
     expect(timeoutResult.message).toContain('timeout of 120000ms exceeded');
+  });
+
+  it('mapea correctamente el payload real FCNO-701 usando precio unitario en dataLine[28] y base_quantity 1 (regla DSAV06)', async () => {
+    const fcno701Dto = {
+      header:
+        '02|05|FCNO701|FCNO-701|2026-12-23 10:03:57|2026-11-30|COP|0|0|929780.00|929780.00|2||||0|11|0.00|929780.00|929780.00|0|2|',
+      detail:
+        '03|1|47.60|94|47.60|||2400117||QUESO SEMIDURO||999|||999||||||||0||||847280.00|847280.00|17800.00|1|||||94||||||2026-11-30|1||$$03C|847280.00|01||0.00|94||0.00||||||$$03D|01|0.00|||||0.00¬03|1|6.60|94|6.60|||422||CALLO DE RES||999|||999||||||||0||||82500.00|82500.00|12500.00|2|||||94||||||2026-11-30|1||$$03C|82500.00|01||0.00|94||0.00||||||$$03D|01|0.00|||||0.00',
+      taxes: '02G|929780.00|01||0.00|94||0.00|0.00|||||%%02H|01|0.00|||||0.00',
+      discount: '02C|',
+      payment: '02J||||2026-12-23|1|2|||0||||||',
+      customer:
+        '01|JULIO BERNAL LEIDY KARINA|1|LEIDY KARINA|JULIO BERNAL|1004845358|31|elcopionpaper@gmail.com|3224297299|NO|    |JULIO BERNAL LEIDY KARINA|||3|||||%01A|0|elcopionpaper@gmail.com|2026-11-30 10:03:57|DOCUMENTO SOPORTE EN COMPRAS A NO OBLIGADOS A FACTURAR|1004845358|3224297299|||||%01B|01|||||%01F|R-99-PN|05|||||%%01C|||||||CÚCUTA |54||Norte de Santander||AV 7 9 905 BARRIO DOÑA NIDIA|||es|54001||||CO|||||54001|||||%01C1|||||||%01D|||||||CÚCUTA |54||Norte de Santander||AV 7 9 905 BARRIO DOÑA NIDIA|||es|54001||||CO|||||54001|||||%01D1|||||||',
+      advance: '02A|',
+      authorized: '02B|',
+      delivery: '02F|',
+      paymentCondition: '02D|%%02E|',
+      trm: '02L|%%02M|%%02I|',
+      order: '02K|%%02N|',
+      extra: '',
+      resolutionNumber: '18764119440626',
+      typeDocumentId: 11,
+      nit: '1093770325',
+      number: '701',
+    } as unknown as SendDocumentElectronicDto;
+
+    httpService.post.mockReturnValueOnce(
+      of({
+        data: {
+          cuds: 'CUDS-FCNO701',
+          urlinvoicepdf: 'DSS-FCNO701.pdf',
+          ResponseDian: {
+            Envelope: {
+              Body: {
+                SendBillSyncResponse: {
+                  SendBillSyncResult: { IsValid: 'true' },
+                },
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    const result = await useCase.process(fcno701Dto);
+
+    expect(result.success).toBe(true);
+    const payload = httpService.post.mock.calls[0][1];
+    expect(payload.invoice_lines).toHaveLength(2);
+
+    expect(payload.invoice_lines[0]).toMatchObject({
+      code: '2400117',
+      description: 'QUESO SEMIDURO',
+      invoiced_quantity: 47.6,
+      price_amount: 17800,
+      line_extension_amount: 847280,
+      base_quantity: 1,
+      type_generation_transmition_id: 1,
+      start_date: '2026-12-23',
+    });
+    expect(
+      payload.invoice_lines[0].invoiced_quantity *
+        payload.invoice_lines[0].price_amount,
+    ).toBeCloseTo(payload.invoice_lines[0].line_extension_amount, 2);
+
+    expect(payload.invoice_lines[1]).toMatchObject({
+      code: '422',
+      description: 'CALLO DE RES',
+      invoiced_quantity: 6.6,
+      price_amount: 12500,
+      line_extension_amount: 82500,
+      base_quantity: 1,
+      type_generation_transmition_id: 1,
+      start_date: '2026-12-23',
+    });
+    expect(
+      payload.invoice_lines[1].invoiced_quantity *
+        payload.invoice_lines[1].price_amount,
+    ).toBeCloseTo(payload.invoice_lines[1].line_extension_amount, 2);
   });
 
   it('mantiene compatibilidad con sendSupportDocumentToDian para SOAP y aplana errores 422', async () => {

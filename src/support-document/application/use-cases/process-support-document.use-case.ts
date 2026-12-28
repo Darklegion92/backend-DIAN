@@ -360,22 +360,17 @@ export class ProcessSupportDocumentUseCase implements DocumentProcessorPort {
       const parsedQuantity = this.parseNumeric(dataLine[4]);
       const invoicedQuantity = parsedQuantity ?? 0;
       const lineExtensionAmount = this.parseNumeric(dataLine[27]) ?? 0;
-      const parsedBaseQuantity = this.parseNumeric(dataLine[2]);
-      const baseQuantity =
-        parsedBaseQuantity !== null && parsedBaseQuantity > 0
-          ? parsedBaseQuantity
-          : invoicedQuantity > 0
-            ? invoicedQuantity
-            : 1;
-
-      const parsedPriceAmount = this.parseNumeric(dataLine[26]);
+      const parsedUnitPrice = this.parseNumeric(dataLine[28]);
       const priceAmount =
-        parsedPriceAmount !== null &&
-        (parsedPriceAmount > 0 || lineExtensionAmount === 0)
-          ? parsedPriceAmount
+        parsedUnitPrice !== null &&
+        (parsedUnitPrice > 0 || lineExtensionAmount === 0)
+          ? parsedUnitPrice
           : invoicedQuantity > 0
-            ? Number((lineExtensionAmount / invoicedQuantity).toFixed(6))
+            ? Number((lineExtensionAmount / invoicedQuantity).toFixed(2))
             : 0;
+      const parsedTypeGen = this.parseNumeric(dataLine[41]);
+      const typeGenerationTransmitionId =
+        parsedTypeGen === 1 || parsedTypeGen === 2 ? parsedTypeGen : 1;
 
       const description =
         (dataLine[9] || '').trim() ||
@@ -399,7 +394,7 @@ export class ProcessSupportDocumentUseCase implements DocumentProcessorPort {
       const allowanceCharges: AllowanceChargeDto[] = [];
       let freeOfChargeIndicator = false;
       let referencePriceId: number | undefined;
-      let lineBaseQuantity = baseQuantity;
+      let lineBaseQuantity = 1;
 
       if (dataLine[45] === 'DESCUENTO ITEM') {
         const discountId = await this.databaseUtils.findIdByCode(
@@ -477,7 +472,7 @@ export class ProcessSupportDocumentUseCase implements DocumentProcessorPort {
         price_amount: priceAmount,
         base_quantity: lineBaseQuantity,
         free_of_charge_indicator: freeOfChargeIndicator,
-        type_generation_transmition_id: 1,
+        type_generation_transmition_id: typeGenerationTransmitionId,
         start_date: date,
       };
 
