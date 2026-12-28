@@ -81,9 +81,12 @@ export class ProcessInvoiceUseCase implements DocumentProcessorPort {
         } else {
           const errorMessage = dianResponse?.ResponseDian?.Envelope?.Body?.SendBillSyncResponse?.SendBillSyncResult?.ErrorMessage;
           if (errorMessage?.string) {
+            const formattedMessage = Array.isArray(errorMessage.string)
+              ? errorMessage.string.join(', ')
+              : this.serializeForLog(errorMessage.string);
             return {
               success: false,
-              message: errorMessage.string,
+              message: formattedMessage,
               data: {
                 cufe: '',
                 date: '',
@@ -114,16 +117,32 @@ export class ProcessInvoiceUseCase implements DocumentProcessorPort {
         }
 
     } catch (error) {
-      this.logger.error('Error al procesar factura electrónica', error);
+      const baseMessage = error?.message || 'Error desconocido';
+      const errorDetail = this.extractErrorDetail(error);
+      const serializedTransformedData = this.serializeForLog(transformedData);
+
+      this.logger.error('Error al procesar factura electrónica', {
+        message: baseMessage,
+        detail: errorDetail || undefined,
+        transformedData: serializedTransformedData,
+        stack: error?.stack,
+      });
+
+      const detailPart =
+        errorDetail && errorDetail !== baseMessage ? ` - Detalle: ${errorDetail}` : '';
+      const payloadPart = serializedTransformedData
+        ? ` - Objeto enviado: ${serializedTransformedData}`
+        : '';
+
       return {
         success: false,
-        message: `Error al procesar factura electrónica: ${error.message}	${transformedData}`,
+        message: `Error al procesar factura electrónica: ${baseMessage}${detailPart}${payloadPart}`,
         data: {
           cufe: '',
           date: '',
-          document: ''
-        }
-      }
+          document: '',
+        },
+      };
     }
   }
 
@@ -491,5 +510,73 @@ export class ProcessInvoiceUseCase implements DocumentProcessorPort {
 
       return null;
     }
+  }
+
+  private serializeForLog(value: unknown): string {
+    if (value === null || value === undefined) {
+      return '';
+    }
+    if (typeof value === 'string') {
+      return value;
+    }
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return '[objeto no serializable]';
+    }
+  }
+
+  private extractErrorDetail(error: unknown): string {
+    if (!(error instanceof HttpException)) {
+      return '';
+    }
+    const response = error.getResponse();
+    if (!response || typeof response !== 'object' || !('details' in response)) {
+      return '';
+    }
+    const details = (response as { details?: unknown }).details;
+    if (details === null || details === undefined) {
+      return '';
+    }
+
+    const normalizeAndCap = (text: string, maxLength: number): string => {
+      const normalized = text.replace(/[\r\n\t]+/g, ' ').trim();
+      return normalized.length > maxLength
+        ? `${normalized.slice(0, maxLength)}...`
+        : normalized;
+    };
+
+    if (typeof details === 'string') {
+      return normalizeAndCap(details, 500);
+    }
+
+    if (typeof details === 'object') {
+      const detailsRecord = details as Record<string, unknown>;
+      const diagnosticKeys = ['message', 'exception', 'file', 'line', 'errors'];
+      const compact: Record<string, unknown> = {};
+
+      for (const key of diagnosticKeys) {
+        if (key in detailsRecord && detailsRecord[key] !== undefined && detailsRecord[key] !== null) {
+          compact[key] = detailsRecord[key];
+        }
+      }
+
+      const compactKeys = Object.keys(compact);
+      if (compactKeys.length > 0) {
+        if (
+          compactKeys.length === 1 &&
+          compactKeys[0] === 'message' &&
+          typeof compact.message === 'string' &&
+          compact.message.trim().length > 0
+        ) {
+          return normalizeAndCap(compact.message, 500);
+        }
+        return normalizeAndCap(this.serializeForLog(compact), 1000);
+      }
+
+      return normalizeAndCap(this.serializeForLog(details), 1000);
+    }
+
+    return '';
   }
 } 
