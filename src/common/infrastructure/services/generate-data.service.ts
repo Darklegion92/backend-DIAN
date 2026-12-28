@@ -230,6 +230,9 @@ export class GenerateDataService {
       case 'credit-note':
         documentPrefix = 'NCS-';
         break;
+      case 'support-document':
+        documentPrefix = 'DSS-';
+        break;
       default:
         documentPrefix = 'DOC-';
         break;

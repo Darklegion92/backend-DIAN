@@ -1,4 +1,4 @@
-import { AllowanceChargeDto, LegalMonetaryTotalsDto, LineDto, PaymentFormDto, SellerOrCustomerDto, TaxTotalDto } from "@/common/domain/interfaces/document-common.interface";
+import { AllowanceChargeDto, EmailCcDto, LegalMonetaryTotalsDto, LineDto, PaymentFormDto, SellerOrCustomerDto, TaxTotalDto } from "@/common/domain/interfaces/document-common.interface";
 
 export interface SupportDocumentRequestDto {
     number: number;
@@ -7,6 +7,7 @@ export interface SupportDocumentRequestDto {
     time: string;
     notes?: string;
     sendmail: boolean;
+    email_cc_list?: EmailCcDto[];
     resolution_number: string;
     prefix: string;
     seller: SellerOrCustomerDto;
@@ -17,4 +18,5 @@ export interface SupportDocumentRequestDto {
     tax_totals?: TaxTotalDto[];
     invoice_lines: LineDto[];
     withholding_tax_totals?: TaxTotalDto[];
+    with_holding_tax_total?: TaxTotalDto[];
 }
